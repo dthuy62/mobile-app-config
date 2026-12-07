@@ -1,6 +1,6 @@
 # Flutter flavors and per-flavor Firebase — design
 
-Date: 2026-12-07. Status: implemented in 1.4.0 and 1.4.1; revised 2026-12-07 after review (see "Review revisions").
+Date: 2026-12-07. Status: implemented in 1.4.0; revised 2026-12-07 after review (see "Review revisions").
 
 ## Intent
 
@@ -241,7 +241,7 @@ Checked against a fresh Flutter 3.41.2 template and the first 1.4.0 draft:
 | `flutterfire` hangs even on `--version`                        | Constraints                       | done          |
 | Crashlytics needs `firebase_crashlytics` in `pubspec.yaml`      | `firebase` preflight              | done          |
 | Android helper would add `buildConfigFields` defaults          | Android paragraph of `flavors`    | done          |
-| Build phases need `flutterfire` on every build machine         | Constraints, `firebase` iOS steps | 1.4.1         |
+| Build phases need `flutterfire` on every build machine         | Constraints, `firebase` iOS steps | done          |
 | Flavor names differ from the Android CLI default               | Intent                            | no change     |
 
 The Crashlytics phase must stay last; adding an app extension or a CocoaPods phase later needs a `firebase`
