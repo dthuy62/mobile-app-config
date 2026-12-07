@@ -29,7 +29,7 @@ The command stops and lists missing Firebase apps unless `--create-apps` is pass
 flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg --flavor production=my-prod --create-apps
 ```
 
-It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase, dSYM on Profile/Release and the Crashlytics upload phase.
+It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase, dSYM on Profile/Release and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire.
 
 Reruns are idempotent: flutterfire rewrites its Xcode phase on every run, so a flavor whose outputs already validate and whose three `buildConfigurations` entries in `firebase.json` name the configured project is skipped (the command prints which). Changing a flavor's project, or a missing or invalid output, reruns that flavor. To force regeneration, delete that flavor's files (for example `ios/flavors/<flavor>/GoogleService-Info.plist`) and rerun.
 

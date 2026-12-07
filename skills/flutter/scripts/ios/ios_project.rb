@@ -14,22 +14,20 @@ COPY_SCRIPT = <<~'SH'.freeze
   [ -f "$SRC" ] || { echo "error: missing $SRC"; exit 1; }
   cp -f "$SRC" "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"
 SH
-CRASHLYTICS_PHASE = 'FlutterFire: "flutterfire upload-crashlytics-symbols"'.freeze
-CRASHLYTICS_MARKERS = ["--env-configuration", "PODS_ROOT/FirebaseCrashlytics",
-                       "SourcePackages/checkouts/firebase-ios-sdk"].freeze
-# What flutterfire writes in build-configuration mode: CocoaPods path, else the SPM checkout in DerivedData.
+CRASHLYTICS_PHASE = "Upload Crashlytics symbols".freeze
+# Phases flutterfire adds that need flutterfire on every build machine; the copy phase and CRASHLYTICS_PHASE replace them.
+FLUTTERFIRE_BUILD_CALL = /flutterfire\s+(upload-crashlytics-symbols|bundle-service-file)\b/.freeze
+# Calls Crashlytics' own run script (CocoaPods, else the SPM checkout in DerivedData) with the plist the copy phase put in the app.
 CRASHLYTICS_SCRIPT = <<~'SH'.freeze
-  #!/bin/bash
-  PATH="${PATH}:$FLUTTER_ROOT/bin:${PUB_CACHE}/bin:$HOME/.pub-cache/bin"
-  if [ -z "$PODS_ROOT" ] || [ ! -d "$PODS_ROOT/FirebaseCrashlytics" ]; then
-    # Cannot use "BUILD_DIR%/Build/*" as per Firebase documentation, it points to "flutter-project/build/ios/*" path which doesn't have run script
-    DERIVED_DATA_PATH=$(echo "$BUILD_ROOT" | sed -E 's|(.*DerivedData/[^/]+).*|\1|')
-    PATH_TO_CRASHLYTICS_UPLOAD_SCRIPT="${DERIVED_DATA_PATH}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"
+  case "$CONFIGURATION" in Debug*) exit 0 ;; esac
+  if [ -n "$PODS_ROOT" ] && [ -x "$PODS_ROOT/FirebaseCrashlytics/run" ]; then
+    RUN="$PODS_ROOT/FirebaseCrashlytics/run"
   else
-    PATH_TO_CRASHLYTICS_UPLOAD_SCRIPT="$PODS_ROOT/FirebaseCrashlytics/run"
+    DERIVED_DATA_PATH=$(echo "$BUILD_ROOT" | sed -E 's|(.*DerivedData/[^/]+).*|\1|')
+    RUN="${DERIVED_DATA_PATH}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"
   fi
-  # Command to upload symbols script used to upload symbols to Firebase server
-  flutterfire upload-crashlytics-symbols --upload-symbols-script-path="$PATH_TO_CRASHLYTICS_UPLOAD_SCRIPT" --platform=ios --apple-project-path="${SRCROOT}" --env-platform-name="${PLATFORM_NAME}" --env-configuration="${CONFIGURATION}" --env-project-dir="${PROJECT_DIR}" --env-built-products-dir="${BUILT_PRODUCTS_DIR}" --env-dwarf-dsym-folder-path="${DWARF_DSYM_FOLDER_PATH}" --env-dwarf-dsym-file-name="${DWARF_DSYM_FILE_NAME}" --env-infoplist-path="${INFOPLIST_PATH}" --build-configuration=${CONFIGURATION}
+  [ -x "$RUN" ] || { echo "warning: Crashlytics run script not found; dSYM not uploaded"; exit 0; }
+  "$RUN" -gsp "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist" -p ios
 SH
 
 # Same inputs flutterfire sets (firebase_apple_writes.dart): they make Xcode run the phase after dsymutil.
@@ -247,14 +245,29 @@ def configure_dsym(run, runner)
 end
 
 def configure_crashlytics(run, runner)
-  phase = runner.shell_script_build_phases.find { |p| p.name.to_s.include?("upload-crashlytics-symbols") }
-  return if phase && CRASHLYTICS_MARKERS.all? { |m| phase.shell_script.to_s.include?(m) }
+  runner.shell_script_build_phases.select { |p| p.shell_script.to_s.match?(FLUTTERFIRE_BUILD_CALL) }.each do |p|
+    run.issue("#{RUNNER} build phase #{p.name} calls flutterfire at build time") { p.remove_from_project }
+  end
+  phase = runner.shell_script_build_phases.find { |p| p.name == CRASHLYTICS_PHASE }
+  if phase.nil?
+    run.issue("#{RUNNER} has no #{CRASHLYTICS_PHASE} build phase") do
+      phase = runner.new_shell_script_build_phase(CRASHLYTICS_PHASE)
+      phase.shell_script = CRASHLYTICS_SCRIPT
+      phase.input_paths = CRASHLYTICS_INPUTS
+    end
+    return
+  end
+  if phase.shell_script != CRASHLYTICS_SCRIPT || phase.input_paths != CRASHLYTICS_INPUTS
+    run.issue("#{RUNNER} #{CRASHLYTICS_PHASE} script is out of date") do
+      phase.shell_script = CRASHLYTICS_SCRIPT
+      phase.input_paths = CRASHLYTICS_INPUTS
+    end
+  end
+  return if runner.build_phases.last.equal?(phase)
 
-  run.issue("#{RUNNER} upload-crashlytics-symbols phase is missing, ignores the build configuration " \
-            "or cannot find the Crashlytics run script for CocoaPods and Swift Package Manager") do
-    phase ||= runner.new_shell_script_build_phase(CRASHLYTICS_PHASE)
-    phase.shell_script = CRASHLYTICS_SCRIPT
-    phase.input_paths = CRASHLYTICS_INPUTS
+  run.issue("#{RUNNER} #{CRASHLYTICS_PHASE} must be the last build phase") do
+    runner.build_phases.delete(phase)
+    runner.build_phases << phase
   end
 end
 

@@ -290,7 +290,7 @@ flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg 
 flutter-app-config validate-firebase
 ```
 
-`firebase` needs one Firebase project per flavor. It stops and lists missing apps unless `--create-apps` is passed. It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase, dSYM on Profile/Release and the Crashlytics upload phase. `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
+`firebase` needs one Firebase project per flavor. It stops and lists missing apps unless `--create-apps` is passed. It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase, dSYM on Profile/Release and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire. `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
 
 Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported. Always build with a flavor.
 

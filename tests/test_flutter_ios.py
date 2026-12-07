@@ -159,6 +159,29 @@ COPY_SCRIPT = (
     'cp -f "$SRC" "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"\n'
 )
 
+CRASHLYTICS_SCRIPT = (
+    'case "$CONFIGURATION" in Debug*) exit 0 ;; esac\n'
+    'if [ -n "$PODS_ROOT" ] && [ -x "$PODS_ROOT/FirebaseCrashlytics/run" ]; then\n'
+    '  RUN="$PODS_ROOT/FirebaseCrashlytics/run"\n'
+    'else\n'
+    '  DERIVED_DATA_PATH=$(echo "$BUILD_ROOT" | sed -E \'s|(.*DerivedData/[^/]+).*|\\1|\')\n'
+    '  RUN="${DERIVED_DATA_PATH}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"\n'
+    'fi\n'
+    '[ -x "$RUN" ] || { echo "warning: Crashlytics run script not found; dSYM not uploaded"; exit 0; }\n'
+    '"$RUN" -gsp "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist" -p ios\n'
+)
+
+
+def add_runner_phases(project, phases, front=False):
+    """Add (name, script) shell phases to Runner, appended or at the front of its build phases."""
+    lines = ['p = Xcodeproj::Project.open(ARGV[0]); t = p.native_targets.find { |x| x.name == "Runner" }']
+    for index, (name, script) in enumerate(phases):
+        lines.append(f"ph = t.new_shell_script_build_phase({json.dumps(name)}); ph.shell_script = {json.dumps(script)}")
+        if front:
+            lines.append(f"t.build_phases.delete(ph); t.build_phases.insert({index}, ph)")
+    lines.append("p.save")
+    subprocess.run(["ruby", "-rjson", "-rxcodeproj", "-e", "; ".join(lines), str(project / "ios/Runner.xcodeproj")], check=True)
+
 
 def test_firebase_configures_build_settings(tmp_path):
     project, config = flavored_project(tmp_path)
@@ -182,38 +205,44 @@ def test_firebase_configures_build_settings(tmp_path):
         if name.startswith(("Profile-", "Release-")):
             assert value == "dwarf-with-dsym", name
     assert state["dsym"]["Debug-staging"] == state["dsym"]["Debug"]
-    crashlytics = [script for name, script in state["phases"] if "upload-crashlytics-symbols" in name]
-    assert len(crashlytics) == 1
-    assert "--env-configuration" in crashlytics[0]
-    assert "PODS_ROOT/FirebaseCrashlytics" in crashlytics[0]
-    assert "SourcePackages/checkouts/firebase-ios-sdk" in crashlytics[0]
+    assert names[-1] == "Upload Crashlytics symbols"
+    assert [s for n, s in state["phases"] if n == "Upload Crashlytics symbols"] == [CRASHLYTICS_SCRIPT]
+    assert not any("flutterfire" in (s or "") for _, s in state["phases"])
 
     assert state["out_of_date"]["Copy GoogleService-Info.plist"] == "1"
-    crash_name = next(n for n in state["inputs"] if "upload-crashlytics-symbols" in n)
-    assert "${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}" in state["inputs"][crash_name]
-    assert "$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)" in state["inputs"][crash_name]
+    assert "${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}" in state["inputs"]["Upload Crashlytics symbols"]
+    assert "$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)" in state["inputs"]["Upload Crashlytics symbols"]
 
     assert "GID_CLIENT_ID" not in (project / "ios/Flutter/Debug-staging.xcconfig").read_text()
     assert "GID_CLIENT_ID" not in (project / "ios/Runner/Info.plist").read_text()
     subprocess.run(["ruby", "-rxcodeproj", "-e", "Xcodeproj::Project.open(ARGV[0])", payload["project"]], check=True)
 
 
-def test_firebase_fixes_crashlytics_phase_without_spm_path(tmp_path):
+def test_firebase_replaces_flutterfire_build_phases(tmp_path):
     project, config = flavored_project(tmp_path)
-    script = (
-        'p = Xcodeproj::Project.open(ARGV[0]); t = p.native_targets.find { |x| x.name == "Runner" }; '
-        'ph = t.new_shell_script_build_phase(%q(FlutterFire: "flutterfire upload-crashlytics-symbols")); '
-        'ph.shell_script = %q(flutterfire upload-crashlytics-symbols --upload-symbols-script-path="$PODS_ROOT/FirebaseCrashlytics/run"); '
-        "p.save"
-    )
-    subprocess.run(["ruby", "-rxcodeproj", "-e", script, str(project / "ios/Runner.xcodeproj")], check=True)
+    add_runner_phases(project, [
+        ("Upload Crashlytics symbols", "echo old"),
+        ('FlutterFire: "flutterfire upload-crashlytics-symbols"', "flutterfire upload-crashlytics-symbols --platform=ios"),
+        ('FlutterFire: "flutterfire bundle-service-file"', "flutterfire bundle-service-file --plist-destination=x"),
+    ], front=True)
     payload = firebase_payload(project, config)
-    assert any("upload-crashlytics-symbols" in e for e in run_ios("validate-firebase", payload)["errors"])
+    errors = run_ios("validate-firebase", payload)["errors"]
+    assert any("flutterfire" in e for e in errors)
 
-    run_ios("firebase", payload)
-    crashlytics = [s for n, s in runner_state(project)["phases"] if "upload-crashlytics-symbols" in n]
-    assert len(crashlytics) == 1
-    assert "SourcePackages/checkouts/firebase-ios-sdk" in crashlytics[0] and "--env-configuration" in crashlytics[0]
+    assert run_ios("firebase", payload)["changed"] is True
+    state = runner_state(project)
+    names = [n for n, _ in state["phases"]]
+    assert names.count("Upload Crashlytics symbols") == 1 and names[-1] == "Upload Crashlytics symbols"
+    assert not any("flutterfire" in (s or "") for _, s in state["phases"])
+    assert run_ios("firebase", payload) == {"changed": False, "errors": [], "data": {}}
+    assert run_ios("validate-firebase", payload)["errors"] == []
+
+
+def test_firebase_keeps_unrelated_flutterfire_phase(tmp_path):
+    project, config = flavored_project(tmp_path)
+    add_runner_phases(project, [("Lint", "flutterfire --version")])
+    run_ios("firebase", firebase_payload(project, config))
+    assert ["Lint", "flutterfire --version"] in runner_state(project)["phases"]
 
 
 def write_fake_plists(project, config):
