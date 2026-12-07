@@ -12,23 +12,21 @@ from android_mobile_config.gradle_kts import (
     find_block_range,
 )
 
-from .android import android_packages
-from .config import ConfigError
-from .ios import ios_bundle_ids
+from .config import BASES, ConfigError
 
-PLUGIN_ID_CALL = GOOGLE_SERVICES_PLUGIN
 APPLIED = re.compile(re.escape(GOOGLE_SERVICES_PLUGIN) + r"(?![^\n]*apply\s+false)")
-# --ios-build-config takes one value in flutterfire 1.3.2 and 1.5.0, so each build config needs its own run.
-# Debug (android+ios) goes last so its --out Dart file covers both platforms.
-BUILD_CONFIGS = (("ios", "Profile"), ("ios", "Release"), ("android,ios", "Debug"))
 
 
-def flutterfire_runs(root: Path, config: dict[str, Any], flavors: list[str] | None = None) -> list[list[str]]:
-    packages, bundle_ids = android_packages(root, config), ios_bundle_ids(root, config)
+def flutterfire_runs(
+    config: dict[str, Any], flavors: list[str], packages: dict[str, str], bundle_ids: dict[str, str]
+) -> list[list[str]]:
     options_dir = config["firebase"]["optionsDir"]
     runs = []
-    for flavor in config["flavors"] if flavors is None else flavors:
-        for platforms, build in BUILD_CONFIGS:
+    for flavor in flavors:
+        # --ios-build-config takes one value in flutterfire 1.3.2 and 1.5.0, so each build config needs its own run.
+        # Debug (android+ios) goes last so its --out Dart file covers both platforms.
+        for build in sorted(BASES, key="Debug".__eq__):
+            platforms = "android,ios" if build == "Debug" else "ios"
             runs.append(
                 [
                     "configure",
@@ -94,7 +92,7 @@ def _add_to_plugins(path: Path, line: str) -> None:
 def ensure_google_services_once(root: Path) -> None:
     """Declare the plugin once (settings or root, flutterfire may have done it) and apply it in the app module."""
     android = root / "android"
-    if not any(PLUGIN_ID_CALL in _code(android / name) for name in ("settings.gradle.kts", "build.gradle.kts")):
+    if not any(GOOGLE_SERVICES_PLUGIN in _code(android / name) for name in ("settings.gradle.kts", "build.gradle.kts")):
         _add_to_plugins(android / "build.gradle.kts", GOOGLE_SERVICES_ROOT_PLUGIN)
     app = android / "app" / "build.gradle.kts"
     if not app.is_file():

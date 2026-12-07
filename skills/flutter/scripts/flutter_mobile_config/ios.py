@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .config import ConfigError
+from android_mobile_config.config import ConfigError
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ios" / "ios_project.rb"
 

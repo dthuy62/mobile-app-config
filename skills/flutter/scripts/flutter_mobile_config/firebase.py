@@ -11,11 +11,10 @@ from xml.parsers.expat import ExpatError
 from android_mobile_config.firebase import preflight_firebase as preflight_firebase_cli
 from android_mobile_config.firebase import run_firebase
 
-from .android import android_packages
-from .config import ConfigError
+from .config import BASES, ConfigError
 from .flavors import validate_flavors
 from .flutterfire import ensure_google_services_once, flutterfire_runs, run_flutterfire
-from .ios import ios_bundle_ids, run_ios
+from .ios import run_ios
 
 
 def apply_firebase_args(config: dict[str, Any], args: Any) -> bool:
@@ -45,11 +44,11 @@ def validate_firebase_config(config: dict[str, Any]) -> None:
             raise ConfigError(f"firebase.flavors.{flavor}.project is required; pass --flavor {flavor}=<project-id>")
 
 
-def preflight_firebase(root: Path, config: dict[str, Any]) -> None:
+def preflight_firebase(root: Path, config: dict[str, Any], bundle_ids: dict[str, str]) -> None:
     preflight_firebase_cli("flutter-app-config firebase")
     if shutil.which("flutterfire") is None:
         raise ConfigError("flutterfire CLI not found. Run: dart pub global activate flutterfire_cli")
-    errors = validate_flavors(root, config)
+    errors = validate_flavors(root, config, bundle_ids)
     if errors:
         raise ConfigError("Flavors are not configured; run flutter-app-config flavors first:\n" + "\n".join(errors))
     if not _crashlytics_declared(root):
@@ -71,13 +70,12 @@ def _existing_ids(project: str, platform: str, key: str) -> set[str]:
     return {app.get(key) for app in apps if isinstance(app, dict)}
 
 
-def missing_apps(root: Path, config: dict[str, Any]) -> list[tuple[str, str, str]]:
+def missing_apps(
+    config: dict[str, Any], packages: dict[str, str], bundle_ids: dict[str, str]
+) -> list[tuple[str, str, str]]:
     """(project, platform, id) for every flavor app the Firebase project lacks."""
     projects = {name: config["firebase"]["flavors"][name]["project"] for name in config["flavors"]}
-    wanted = {
-        ("android", "ANDROID", "packageName"): android_packages(root, config),
-        ("ios", "IOS", "bundleId"): ios_bundle_ids(root, config),
-    }
+    wanted = {("android", "ANDROID", "packageName"): packages, ("ios", "IOS", "bundleId"): bundle_ids}
     cache: dict[tuple[str, str], set[str]] = {}
     missing: list[tuple[str, str, str]] = []
     for (platform, cli_platform, key), ids in wanted.items():
@@ -91,10 +89,8 @@ def missing_apps(root: Path, config: dict[str, Any]) -> list[tuple[str, str, str
     return missing
 
 
-def check_apps(root: Path, config: dict[str, Any], create_apps: bool) -> None:
-    if create_apps:
-        return
-    missing = missing_apps(root, config)
+def check_apps(config: dict[str, Any], packages: dict[str, str], bundle_ids: dict[str, str]) -> None:
+    missing = missing_apps(config, packages, bundle_ids)
     if missing:
         lines = [f"  {project}: {platform} {app_id}" for project, platform, app_id in missing]
         raise ConfigError(
@@ -190,7 +186,7 @@ def _flavor_errors(
             errors.append(f"{flavor}: {rel} BUNDLE_ID is {found!r}, expected {bundle_id}")
     except (OSError, plistlib.InvalidFileException, ExpatError, ValueError):
         errors.append(f"{flavor}: {rel} is missing or unreadable")
-    for build in ("Debug", "Profile", "Release") if builds is not None else ():
+    for build in BASES if builds is not None else ():
         entry = builds.get(f"{build}-{flavor}")
         if not isinstance(entry, dict) or entry.get("uploadDebugSymbols") is not True:
             errors.append(
@@ -199,30 +195,35 @@ def _flavor_errors(
     return errors
 
 
-def up_to_date_flavors(root: Path, config: dict[str, Any]) -> list[str]:
+def up_to_date_flavors(
+    root: Path, config: dict[str, Any], packages: dict[str, str], bundle_ids: dict[str, str]
+) -> list[str]:
     """Flavors whose outputs validate and were generated for the configured Firebase project."""
     builds = _build_configurations(root)
     if builds is None:
         return []
-    packages, bundle_ids = android_packages(root, config), ios_bundle_ids(root, config)
     done = []
     for flavor in config["flavors"]:
         project = config["firebase"]["flavors"][flavor]["project"]
-        entries = [builds.get(f"{build}-{flavor}") for build in ("Debug", "Profile", "Release")]
+        entries = [builds.get(f"{build}-{flavor}") for build in BASES]
         same_project = all(isinstance(e, dict) and e.get("projectId") == project for e in entries)
         if same_project and not _flavor_errors(root, config, flavor, packages[flavor], bundle_ids[flavor], builds):
             done.append(flavor)
     return done
 
 
-def configure_firebase(root: Path, config: dict[str, Any], create_apps: bool) -> list[str]:
+def configure_firebase(
+    root: Path, config: dict[str, Any], create_apps: bool, packages: dict[str, str], bundle_ids: dict[str, str]
+) -> list[str]:
     """Preflight, app check, flutterfire runs, Gradle plugin, then the iOS project step."""
-    preflight_firebase(root, config)
-    check_apps(root, config, create_apps)
+    preflight_firebase(root, config, bundle_ids)
+    if not create_apps:
+        check_apps(config, packages, bundle_ids)
     messages = ["firebase app check passed"]
     # flutterfire is slow and calls the network, so flavors that are already done are left alone.
-    skipped = up_to_date_flavors(root, config)
-    for args in flutterfire_runs(root, config, [f for f in config["flavors"] if f not in skipped]):
+    skipped = up_to_date_flavors(root, config, packages, bundle_ids)
+    pending = [f for f in config["flavors"] if f not in skipped]
+    for args in flutterfire_runs(config, pending, packages, bundle_ids):
         run_flutterfire(root, args)
     ensure_google_services_once(root)
     configure_ios_firebase(root, config)
@@ -231,9 +232,10 @@ def configure_firebase(root: Path, config: dict[str, Any], create_apps: bool) ->
     return messages + ["flutterfire configured"]
 
 
-def validate_firebase(root: Path, config: dict[str, Any]) -> list[str]:
+def validate_firebase(
+    root: Path, config: dict[str, Any], packages: dict[str, str], bundle_ids: dict[str, str]
+) -> list[str]:
     errors: list[str] = []
-    packages, bundle_ids = android_packages(root, config), ios_bundle_ids(root, config)
     builds = _build_configurations(root)
     for flavor in config["flavors"]:
         errors += _flavor_errors(root, config, flavor, packages[flavor], bundle_ids[flavor], builds)

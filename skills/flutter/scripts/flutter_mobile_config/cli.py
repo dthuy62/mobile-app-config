@@ -4,9 +4,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from .android import android_packages
 from .config import ConfigError, config_path, load_or_infer, load_or_init, persist_app_name, preflight_layout, write_config
 from .firebase import apply_firebase_args, configure_firebase, validate_firebase, validate_firebase_config
 from .flavors import configure_flavors, validate_flavors
+from .ios import ios_bundle_ids
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,21 +24,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f"flavors={','.join(config['flavors'])}")
             return 0
         config = load_or_infer(root)
+        packages, bundle_ids = android_packages(root, config), ios_bundle_ids(root, config)
         if args.command == "flavors":
-            lines = configure_flavors(root, config)
+            lines = configure_flavors(root, config, packages, bundle_ids)
             if persist_app_name(root, config):  # only after success, so a failed run writes nothing
                 print(f"Saved appName {config['appName']!r} to {config_path(root)}")
             print("\n".join(lines))
             return 0
         if args.command == "validate-flavors":
-            return report_errors(validate_flavors(root, config), "flavors valid")
+            return report_errors(validate_flavors(root, config, bundle_ids), "flavors valid")
         if args.command == "firebase":
-            return run_firebase_command(root, config, args)
+            return run_firebase_command(root, config, args, packages, bundle_ids)
         if args.command == "validate-firebase":
             if not config["firebase"].get("enabled"):
                 raise ConfigError("Firebase is not enabled; run firebase first")
             validate_firebase_config(config)
-            return report_errors(validate_firebase(root, config), "firebase valid")
+            return report_errors(validate_firebase(root, config, packages, bundle_ids), "firebase valid")
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -44,14 +47,16 @@ def main(argv: list[str] | None = None) -> int:
     return 1
 
 
-def run_firebase_command(root: Path, config: dict, args: argparse.Namespace) -> int:
+def run_firebase_command(
+    root: Path, config: dict, args: argparse.Namespace, packages: dict[str, str], bundle_ids: dict[str, str]
+) -> int:
     if apply_firebase_args(config, args):
         validate_firebase_config(config)
         write_config(config_path(root), config)
     elif not config["firebase"].get("enabled"):
         raise ConfigError("Firebase is not enabled; pass --flavor NAME=PROJECT or --google-sign-in")
     validate_firebase_config(config)
-    print("\n".join(configure_firebase(root, config, args.create_apps)))
+    print("\n".join(configure_firebase(root, config, args.create_apps, packages, bundle_ids)))
     return 0
 
 

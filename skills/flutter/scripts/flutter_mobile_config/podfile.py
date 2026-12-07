@@ -4,9 +4,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .config import ConfigError
+from .config import BASES, ConfigError
 
-BASES = ("Debug", "Profile", "Release")
 # shortcut: only matches the single-hash form of Flutter's template, not a hand-rewritten project line.
 PROJECT = re.compile(r"^project 'Runner', \{.*?^\}", re.S | re.M)
 
@@ -26,17 +25,14 @@ def check_podfile_form(root: Path) -> None:
         raise ConfigError("ios/Podfile has no `project 'Runner', {...}` map")
 
 
-def ensure_podfile_map(root: Path, config: dict[str, Any]) -> bool:
+def ensure_podfile_map(root: Path, config: dict[str, Any]) -> None:
+    """Rewrite the map; check_podfile_form has already confirmed it exists."""
     path = _podfile(root)
     text = path.read_text()
     body = "".join(f"  '{name}' => {mode},\n" for name, mode in expected_map(config).items())
-    new, count = PROJECT.subn(lambda _m: f"project 'Runner', {{\n{body}}}", text, count=1)
-    if not count:
-        raise ConfigError("ios/Podfile has no `project 'Runner', {...}` map")
-    if new == text:
-        return False
-    path.write_text(new)
-    return True
+    new = PROJECT.sub(lambda _m: f"project 'Runner', {{\n{body}}}", text, count=1)
+    if new != text:
+        path.write_text(new)
 
 
 def validate_podfile_map(root: Path, config: dict[str, Any]) -> list[str]:

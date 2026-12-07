@@ -2,26 +2,15 @@ from __future__ import annotations
 
 import json
 import re
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import unescape
 
 from android_mobile_config.config import ConfigError, deep_update
 
-__all__ = [
-    "CONFIG_NAME",
-    "ConfigError",
-    "config_path",
-    "infer_app_name",
-    "load_or_infer",
-    "load_or_init",
-    "normalize_config",
-    "persist_app_name",
-    "preflight_layout",
-    "write_config",
-]
+from .ios import run_ios
 
+BASES = ("Debug", "Profile", "Release")
 CONFIG_NAME = "flutter-app-config.json"
 FLAVOR_NAME = re.compile(r"^[a-z][a-z0-9]*$")
 # flavor -> (app name prefix, Android/iOS suffix)
@@ -105,28 +94,24 @@ def load_config(root: Path) -> dict[str, Any]:
     return normalize_config(raw, None if raw.get("appName") else infer_app_name(root))
 
 
-def infer_config(root: Path) -> dict[str, Any]:
-    return default_config(infer_app_name(root))
-
-
 def load_or_infer(root: Path) -> dict[str, Any]:
     path = config_path(root)
     if path.exists():
         return load_config(root)
-    return infer_config(root)
+    return default_config(infer_app_name(root))
 
 
 def load_or_init(root: Path, *, force: bool = False) -> tuple[dict[str, Any], bool]:
     path = config_path(root)
     if path.exists() and not force:
         return load_config(root), False
-    config = infer_config(root)
+    config = default_config(infer_app_name(root))
     write_config(path, config)
     return config, True
 
 
 def write_config(path: Path, config: dict[str, Any]) -> None:
-    path.write_text(json.dumps(deepcopy(config), indent=2) + "\n")
+    path.write_text(json.dumps(config, indent=2) + "\n")
 
 
 def persist_app_name(root: Path, config: dict[str, Any]) -> bool:
@@ -169,10 +154,7 @@ def preflight_layout(root: Path, config: dict[str, Any]) -> None:
         value = str(raw)
         if "//" in value or "\n" in value or "\r" in value:
             raise ConfigError(f"{label} {value!r} must not contain '//' or a line break (xcconfig would truncate it)")
-    from .ios import run_ios  # ios imports this module
-
-    bases = ("Debug", "Profile", "Release")
-    allowed = set(bases) | {f"{base}-{name}" for base in bases for name in config["flavors"]}
+    allowed = set(BASES) | {f"{base}-{name}" for base in BASES for name in config["flavors"]}
     configs = run_ios("info", {"project": str(root / "ios" / "Runner.xcodeproj")})["data"]["configurations"]
     unknown = [name for name in configs if name not in allowed]
     if unknown:

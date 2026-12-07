@@ -13,6 +13,7 @@ from .flutter_helpers import add_crashlytics, copy_flutter_fixture, flutter_fire
 if subprocess.run(["ruby", "-e", 'require "xcodeproj"'], capture_output=True, check=False).returncode != 0:
     pytest.skip("Ruby with the xcodeproj gem is required for iOS tests", allow_module_level=True)
 
+from flutter_mobile_config.android import android_packages  # noqa: E402
 from flutter_mobile_config.config import ConfigError, load_or_infer  # noqa: E402
 from flutter_mobile_config.firebase import (  # noqa: E402
     apply_firebase_args,
@@ -21,6 +22,7 @@ from flutter_mobile_config.firebase import (  # noqa: E402
     preflight_firebase,
     validate_firebase_config,
 )
+from flutter_mobile_config.ios import ios_bundle_ids  # noqa: E402
 
 FLAVORS = ("--flavor", "development=dev-p", "--flavor", "staging=shared", "--flavor", "production=shared")
 
@@ -52,7 +54,7 @@ def test_shared_project_with_all_apps_present(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.setenv("FAKE_FIREBASE_LOGGED_IN", "1")
     monkeypatch.setenv("FAKE_FIREBASE_MISSING", "[]")
-    assert missing_apps(project, config) == []
+    assert missing_apps(config, android_packages(project, config), ios_bundle_ids(project, config)) == []
 
 
 def test_not_logged_in(tmp_path):
@@ -99,7 +101,8 @@ def test_preflight_requires_configured_flavors(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", env["PATH"])
     monkeypatch.setenv("FAKE_FIREBASE_LOGGED_IN", "1")
     with pytest.raises(ConfigError, match="flavors"):
-        preflight_firebase(project, load_or_infer(project))
+        config = load_or_infer(project)
+        preflight_firebase(project, config, ios_bundle_ids(project, config))
 
 
 def run_logged(tmp_path, *extra, **env_kwargs):
