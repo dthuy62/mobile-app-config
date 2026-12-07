@@ -1,7 +1,7 @@
 {
   "name": "mobile-app-config",
-  "version": "1.3.1",
-  "description": "Configure mobile app projects and convert Figma or text design tokens into Flutter design-system Dart files from agent workflows.",
+  "version": "1.4.0",
+  "description": "Configure Android and Flutter (Android and iOS) app projects, flavors and Firebase, and convert Figma or text design tokens into Flutter design-system Dart files from agent workflows.",
   "author": {
     "name": "dthuy62",
     "url": "https://github.com/dthuy62"
@@ -18,13 +18,15 @@
     "codex",
     "figma",
     "flutter",
+    "ios",
+    "xcode",
     "design-system"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Mobile App Config",
     "shortDescription": "Configure mobile apps and convert design tokens to Flutter",
-    "longDescription": "Deterministic mobile app setup workflows for Android product flavors, Firebase google-services.json files, package names, flavor-specific app names, generated assets, optional network security, and Figma or text design tokens to Flutter design-system Dart exports.",
+    "longDescription": "Deterministic mobile app setup workflows for Android and Flutter product flavors, Firebase google-services.json files, package names, flavor-specific app names, generated assets, optional network security, and Figma or text design tokens to Flutter design-system Dart exports.",
     "developerName": "dthuy62",
     "category": "Developer Tools",
     "capabilities": [
@@ -35,6 +37,7 @@
     "defaultPrompt": [
       "Use Mobile App Config to configure dev and prod Android flavors.",
       "Use Mobile App Config to configure Firebase for Android flavors.",
+      "Use Mobile App Config to configure Flutter flavors and Firebase for Android and iOS.",
       "Use Mobile App Config to generate Android app assets.",
       "Use Mobile App Config to configure dev-only network security.",
       "Use Mobile App Config to convert Figma Variables JSON, Figma MCP variables, or plain text design tokens into Flutter design-system Dart files."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flutter App Config"
+  short_description: "Configure Flutter flavors and Firebase for Android and iOS"
+  default_prompt: "Use $flutter to configure Flutter flavors and Firebase for Android and iOS."

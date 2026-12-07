@@ -14,6 +14,9 @@ SKILL_NAMES = [
     "android-assets",
     "android-network-security",
     "android-help",
+    "flutter",
+    "flutter-flavors",
+    "flutter-firebase",
     "figma-variables-to-flutter-export",
 ]
 
@@ -81,6 +84,9 @@ def test_skill_cli_paths_resolve_inside_marketplace_layout(tmp_path) -> None:
         "android-assets": "../android/scripts/mobile-app-config",
         "android-network-security": "../android/scripts/mobile-app-config",
         "android-help": "../android/scripts/mobile-app-config",
+        "flutter": "scripts/flutter-app-config",
+        "flutter-flavors": "../flutter/scripts/flutter-app-config",
+        "flutter-firebase": "../flutter/scripts/flutter-app-config",
         "figma-variables-to-flutter-export": "scripts/figma-variables-to-flutter-export",
     }
     for skill_name, rel in expected.items():
@@ -123,4 +129,4 @@ def test_versions_match_across_manifests() -> None:
     codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())["version"]
     pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
     init = re.search(r'__version__ = "([^"]+)"', (PACKAGE / "__init__.py").read_text()).group(1)
-    assert claude == codex == pyproject == init == "1.3.1"
+    assert claude == codex == pyproject == init == "1.4.0"

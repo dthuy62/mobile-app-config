@@ -8,7 +8,7 @@
     {
       "name": "mobile-app-config",
       "source": "./",
-      "description": "Android flavors, package names, Firebase, assets, network security, design tokens"
+      "description": "Android and Flutter (Android and iOS) flavors, package names, Firebase, assets, network security, design tokens"
     }
   ]
 }
