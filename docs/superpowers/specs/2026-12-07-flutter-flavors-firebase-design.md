@@ -1,6 +1,6 @@
 # Flutter flavors and per-flavor Firebase — design
 
-Date: 2026-12-07. Status: draft, awaiting approval.
+Date: 2026-12-07. Status: implemented in 1.4.0; revised 2026-12-07 after review (see "Review revisions").
 
 ## Intent
 
@@ -15,6 +15,10 @@ same for Flutter projects, both platforms, so an agent (or a developer) can run 
 and get a project that builds every flavor and reports crashes to the right Firebase project.
 
 Reference implementation to learn from: `sora-note-app` (flavor names, folder layout, Crashlytics on iOS).
+
+Flavor names stay `development`/`staging`/`production` to match sora-note-app and the base project, even
+though the native Android CLI defaults to `dev`/`stg`/`prod` since 1.3.0. The two CLIs have separate config
+files, so they do not clash; a team that wants short names sets them in `flutter-app-config.json`.
 
 ## Goals
 
@@ -54,8 +58,11 @@ Reference implementation to learn from: `sora-note-app` (flavor names, folder la
   The CLI checks `ruby -e 'require "xcodeproj"'` up front and stops with an install hint if missing.
 - Firebase uses the Firebase CLI login plus `flutterfire` CLI, as the Android command uses the Firebase CLI.
   `flutterfire` asks interactively to self-update (observed with 1.3.2 when 1.5.0 exists) and hangs a
-  non-interactive run; always run it with stdin closed and a non-interactive environment, and fail with a
-  clear message on timeout.
+  non-interactive run; even `flutterfire --version` with stdin closed was seen to hang. Always run it with
+  stdin closed, a non-interactive environment and a timeout (`FLUTTER_APP_CONFIG_FLUTTERFIRE_TIMEOUT`,
+  default 300 s), and fail with a message that says to run it once by hand to answer the prompt.
+- No build of the app may need `flutterfire` (or any Dart global tool) on the machine that builds it.
+  `flutterfire` is a setup-time tool; developers and CI build with Xcode and Gradle only.
 - Target: a Flutter project with the standard layout that a base project has: `android/app/build.gradle.kts`,
   `android/settings.gradle.kts`, `ios/Runner.xcodeproj` with `Debug`/`Release`/`Profile` and a `Runner`
   scheme, and `ios/Podfile` (CocoaPods). The team base project (copied from `tsnAnh/flutter-agentic-starter`,
@@ -122,16 +129,22 @@ when the Xcode project has build configurations other than `Debug`/`Release`/`Pr
 command creates.
 
 Android (via existing Gradle code): `productFlavors` with `applicationIdSuffix` and a per-flavor app name
-resource, as the Android command does today.
+resource, as the Android command does today, with `buildConfigFields` forced to `{}` (Flutter's template
+does not enable `buildConfig`). The Flutter template hardcodes `android:label="<name>"` in
+`AndroidManifest.xml`, so the command points it at `@string/app_name` and adds `app_name` to
+`src/main/res/values/strings.xml`; otherwise the per-flavor names never show.
 
 iOS (Ruby):
-- For each flavor and each of `Debug`/`Profile`/`Release`, create `<Base>-<flavor>` on the project and the
-  `Runner` target by duplicating the base configuration's settings.
+- For each flavor and each of `Debug`/`Profile`/`Release`, create `<Base>-<flavor>` on the project and on
+  every native target (`Runner` and `RunnerTests` in the template) by duplicating the base configuration's
+  settings, so the scheme's Test action builds `RunnerTests` with the matching config.
 - Each target config's base file is `ios/Flutter/<Base>-<flavor>.xcconfig`, generated with:
   `#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.<base>-<flavor>.xcconfig"`,
   `#include "Generated.xcconfig"`, `PRODUCT_BUNDLE_IDENTIFIER`, `APP_DISPLAY_NAME`.
   The target-level `PRODUCT_BUNDLE_IDENTIFIER` is removed from flavor configs so the xcconfig wins.
-- `Info.plist`: `CFBundleDisplayName` = `$(APP_DISPLAY_NAME)`.
+- `Info.plist`: `CFBundleDisplayName` = `$(APP_DISPLAY_NAME)`. `Flutter/Debug.xcconfig` and
+  `Flutter/Release.xcconfig` also get `APP_DISPLAY_NAME = <appName>`, so the plain `Runner` scheme (no
+  `--flavor`) does not build an app with an empty name.
 - Shared scheme `ios/Runner.xcodeproj/xcshareddata/xcschemes/<flavor>.xcscheme`: Run/Test use
   `Debug-<flavor>`, Profile uses `Profile-<flavor>`, Archive uses `Release-<flavor>`.
 - `ios/Podfile`: the `project 'Runner', {...}` map lists every new config as `:debug` (`Debug-*`) or
@@ -146,7 +159,9 @@ entries for `*_configs.json`. Run as `flutter run --flavor <f> --dart-define-fro
 ### `flutter-app-config firebase`
 
 Requires `firebase.enabled` and a project per flavor (two flavors may name the same project).
-Preflight: Firebase CLI logged in (same message as Android), `flutterfire` on PATH, flavors already applied.
+Preflight: Firebase CLI logged in (same message as Android), `flutterfire` on PATH, flavors already applied,
+and `firebase_crashlytics` under `dependencies` in `pubspec.yaml` (`flutterfire` only sets up Crashlytics
+when it is there; adding packages is base-project work).
 
 Creating apps in Firebase projects is opt-in, as on Android (`firebase.createApps`, `--create-apps`,
 default false). Without it, preflight lists each project's apps (`firebase apps:list`) and stops, naming
@@ -168,9 +183,17 @@ Then, once (Ruby):
   and copies it into the built app bundle (`${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/`), never into a
   source file. Fails the build if the plist is missing.
 - `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on all `Profile-*` and `Release-*` configs.
-- Confirm the "FlutterFire: upload-crashlytics-symbols" phase exists and passes the build configuration;
-  it must find the Crashlytics `run` script for both CocoaPods and Swift Package Manager, as sora-note-app's
-  version does. Add or fix it if `flutterfire` did not.
+- Remove every build phase `flutterfire` added that calls `flutterfire` at build time: the
+  "FlutterFire: "flutterfire bundle-service-file"" phase (the copy phase above replaces it) and the
+  "FlutterFire: "flutterfire upload-crashlytics-symbols"" phase.
+- Add one "Upload Crashlytics symbols" run-script phase, last in the target, that calls the Crashlytics
+  `run` script directly, found under `$PODS_ROOT/FirebaseCrashlytics/run` (CocoaPods) or
+  `<DerivedData>/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run` derived from `$BUILD_ROOT`, as
+  1.4.0 already does (Swift Package Manager), and
+  skips with a warning when neither exists. It passes `-gsp` the plist in the built app bundle, which the
+  copy phase already filled for the right flavor, so no per-config mapping is needed. Runs only for
+  `Profile-*`/`Release-*` (skips when `CONFIGURATION` starts with `Debug`), with the dSYM input paths
+  Crashlytics documents.
 - With `googleSignIn: true`: write `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` from each flavor's plist into
   that flavor's xcconfigs; `Info.plist` gets `GIDClientID = $(GID_CLIENT_ID)` and a URL scheme
   `$(REVERSED_CLIENT_ID)`.
@@ -180,7 +203,8 @@ Then, once (Ruby):
 - `validate-flavors`: Android via existing check; iOS read-only Ruby check of configs, xcconfigs, schemes,
   Podfile map, unique bundle ids.
 - `validate-firebase`: files exist per flavor, package and bundle ids inside them match, `firebase.json`
-  has all nine iOS configs, copy phase and Crashlytics phase present, dSYM setting on Profile/Release.
+  has all nine iOS configs, copy phase and Crashlytics phase present, the Crashlytics phase last, no build
+  phase that calls `flutterfire upload-crashlytics-symbols` or `flutterfire bundle-service-file`, dSYM setting on Profile/Release.
 
 ### Tests
 
@@ -191,6 +215,10 @@ Then, once (Ruby):
 - iOS tests need Ruby + `xcodeproj`: CI installs them; locally they skip with a reason if missing.
 - Firebase tests use a fake `flutterfire` and `firebase` on `PATH` that write known files; no network.
 - Refusal tests: Groovy Android project, extra Xcode configs.
+- Round trip: opening and saving the untouched fixture with `xcodeproj` leaves `project.pbxproj` byte for
+  byte unchanged (checked with `xcodeproj` 1.27.0 on a Flutter 3.41.2 template), so the first `flavors`
+  diff holds only real changes.
+- Fake `flutterfire` adds both build-time phases, so tests prove `firebase` removes them.
 
 ## Calls left to the builder
 
@@ -199,3 +227,20 @@ Then, once (Ruby):
 - Exact Ruby API calls; whether to keep one Ruby script with subcommands or several.
 - Wording of skill files, following the existing Android skills' shape.
 - Version bump and CHANGELOG entry.
+
+## Review revisions (2026-12-07)
+
+Checked against a fresh Flutter 3.41.2 template and the 1.4.0 code:
+
+| Finding                                                       | Spec change                       | Code in 1.4.0 |
+|---------------------------------------------------------------|-----------------------------------|---------------|
+| Template hardcodes `android:label`; flavor names never show    | Android paragraph of `flavors`    | done          |
+| `RunnerTests` target had no flavor configs                     | iOS configs bullet                | done          |
+| Plain `Runner` scheme built an app with an empty display name  | `Info.plist` bullet               | done          |
+| `flutterfire` hangs even on `--version`                        | Constraints                       | done          |
+| Crashlytics needs `firebase_crashlytics` in `pubspec.yaml`      | `firebase` preflight              | done          |
+| Android helper would add `buildConfigFields` defaults          | Android paragraph of `flavors`    | done          |
+| Build phases need `flutterfire` on every build machine         | Constraints, `firebase` iOS steps | **open**      |
+| Flavor names differ from the Android CLI default               | Intent                            | no change     |
+
+Open work: `docs/superpowers/plans/2026-12-07-flutter-review-followups.md`.
