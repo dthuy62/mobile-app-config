@@ -1,12 +1,9 @@
 # Changelog
 
-## 1.4.1
-
-- iOS builds no longer need `flutterfire` on the build machine. `firebase` now adds an "Upload Crashlytics symbols" phase that calls the Crashlytics `run` script directly (CocoaPods or Swift Package Manager, skipped for Debug) and removes flutterfire's `upload-crashlytics-symbols` and `bundle-service-file` phases. Rerun `firebase` on projects set up with 1.4.0; `validate-firebase` reports them until then.
-
 ## 1.4.0
 
 - Added Flutter skills `flutter`, `flutter-flavors` and `flutter-firebase` with the `flutter-app-config` CLI: `development`/`staging`/`production` flavors on Android and iOS (build configurations, xcconfig files, schemes, Podfile map) and per-flavor Firebase through flutterfire, including the iOS plist copy phase, dSYM and Crashlytics upload.
+- iOS builds do not need `flutterfire` on the build machine: `firebase` adds an "Upload Crashlytics symbols" phase that calls the Crashlytics `run` script directly (CocoaPods or Swift Package Manager, skipped for Debug) and removes flutterfire's `upload-crashlytics-symbols` and `bundle-service-file` phases.
 - Needs Ruby with the `xcodeproj` gem, Firebase CLI and `flutterfire`. CI now installs Ruby and `xcodeproj`.
 - Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported.
 

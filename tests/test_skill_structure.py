@@ -129,4 +129,4 @@ def test_versions_match_across_manifests() -> None:
     codex = json.loads((ROOT / ".codex-plugin" / "plugin.json").read_text())["version"]
     pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
     init = re.search(r'__version__ = "([^"]+)"', (PACKAGE / "__init__.py").read_text()).group(1)
-    assert claude == codex == pyproject == init == "1.4.1"
+    assert claude == codex == pyproject == init == "1.4.0"

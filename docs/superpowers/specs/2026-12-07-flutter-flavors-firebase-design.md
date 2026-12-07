@@ -189,7 +189,7 @@ Then, once (Ruby):
 - Add one "Upload Crashlytics symbols" run-script phase, last in the target, that calls the Crashlytics
   `run` script directly, found under `$PODS_ROOT/FirebaseCrashlytics/run` (CocoaPods) or
   `<DerivedData>/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run` derived from `$BUILD_ROOT`, as
-  1.4.0 already does (Swift Package Manager), and
+  (Swift Package Manager), and
   skips with a warning when neither exists. It passes `-gsp` the plist in the built app bundle, which the
   copy phase already filled for the right flavor, so no per-config mapping is needed. Runs only for
   `Profile-*`/`Release-*` (skips when `CONFIGURATION` starts with `Debug`), with the dSYM input paths
@@ -230,9 +230,9 @@ Then, once (Ruby):
 
 ## Review revisions (2026-12-07)
 
-Checked against a fresh Flutter 3.41.2 template and the 1.4.0 code:
+Checked against a fresh Flutter 3.41.2 template and the first 1.4.0 draft:
 
-| Finding                                                       | Spec change                       | Code in 1.4.0 |
+| Finding                                                       | Spec change                       | Code          |
 |---------------------------------------------------------------|-----------------------------------|---------------|
 | Template hardcodes `android:label`; flavor names never show    | Android paragraph of `flavors`    | done          |
 | `RunnerTests` target had no flavor configs                     | iOS configs bullet                | done          |
