@@ -1,6 +1,6 @@
 ---
 name: flutter
-description: Configure Flutter app flavors and Firebase for Android and iOS with deterministic scripts. Use when the user asks to add development/staging/production flavors to a Flutter project, create iOS build configurations, xcconfig files and schemes, set up Firebase per flavor with flutterfire, Crashlytics or Google Sign-In on iOS, or create flutter-app-config.json.
+description: Configure Flutter app flavors, Firebase, per-flavor launcher icons and a native splash screen for Android and iOS with deterministic scripts. Use when the user asks to add development/staging/production flavors to a Flutter project, create iOS build configurations, xcconfig files and schemes, set up Firebase per flavor with flutterfire, Crashlytics or Google Sign-In on iOS, or create flutter-app-config.json.
 ---
 
 # Flutter App Config
@@ -47,6 +47,8 @@ Commands infer defaults in memory when `flutter-app-config.json` is missing. `in
 - `flutter-app-config validate-firebase`: validate Firebase options files, Gradle plugin and Xcode phases.
 - `flutter-app-config icons --flavor NAME=PATH`: per-flavor launcher icons on Android and iOS (Pillow).
 - `flutter-app-config validate-icons`: validate the icon files and iOS icon settings.
+- `flutter-app-config splash --image PATH --background #RRGGBB [--dark-image PATH] [--dark-background #RRGGBB]`: one native launch screen for all flavors (Pillow). The logo is drawn at 4x: a 400x300 PNG shows as 100x75 dp/pt. Android gets `launch_background.xml`, per-density `splash_logo.png` and Android 12+ `windowSplashScreenBackground`/`windowSplashScreenAnimatedIcon` in `values-v31` and `values-night-v31`; iOS gets the `LaunchImage` image set, a `LaunchBackground` color set and `LaunchScreen.storyboard` pointing at it. `--dark-image`/`--dark-background` add dark-mode variants. Settings are saved under `splash`, so a bare `splash` rerun regenerates them; `validate-splash` checks the files.
+- `flutter-app-config validate-splash`: validate the splash files.
 
 ## Known limitation
 

@@ -250,3 +250,22 @@ Checked against a fresh Flutter 3.41.2 template and the first 1.4.0 draft:
 
 The Crashlytics phase must stay last; adding an app extension or a CocoaPods phase later needs a `firebase`
 rerun (`validate-firebase` reports it).
+
+## Later additions (2026-12-07)
+
+- Swift Package Manager: `ios/Podfile` is optional (see `flavors`).
+- `icons --flavor NAME=PATH` / `validate-icons`: square PNG of at least 1024 px per flavor (Pillow). Android
+  `src/<flavor>/res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png` (48-192 px); when `src/main` has an adaptive
+  `mipmap-anydpi-v26/ic_launcher.xml`, the flavor gets one too (full-bleed background layer) so it wins on
+  API 26+. iOS `Assets.xcassets/AppIcon-<flavor>.appiconset` (one 1024 image, alpha removed) and
+  `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-<flavor>` in the flavor xcconfigs, with the target-level
+  setting removed from those configs. Flavors without an image keep the current icon. Paths saved in
+  `icons`. Not covered: generated DEV/STG ribbons, dark or tinted iOS icons.
+- `splash --image --background [--dark-image] [--dark-background]` / `validate-splash`: one native splash
+  for all flavors, no library (Pillow). The logo is a 4x image. Android: `drawable` and `drawable-v21`
+  `launch_background.xml` (color + centred `splash_logo`), per-density logos, `values-v31` and always
+  `values-night-v31` (`values-night` outranks `values-v31`) with `windowSplashScreenBackground` and
+  `windowSplashScreenAnimatedIcon`, `-night` drawables when dark options are given. iOS: `LaunchImage`
+  @1x-@3x (dark appearance when given), `LaunchBackground` color set, storyboard view background set to that
+  named color; a storyboard not in the template layout is refused before any write. Not covered: animated
+  or per-flavor splash.

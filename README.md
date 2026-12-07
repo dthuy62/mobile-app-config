@@ -299,6 +299,13 @@ flutter-app-config validate-icons
 
 `icons --flavor NAME=PATH` gives a flavor its own launcher icon from a square PNG of at least 1024x1024 (needs Pillow: `python3 -m pip install "Pillow>=10"`). Android gets `src/<flavor>/res/mipmap-*/ic_launcher.png`, plus an adaptive icon when `src/main` has one (keep important content in the centre two thirds, the mask crops the edges). iOS gets `Assets.xcassets/AppIcon-<flavor>.appiconset` (alpha removed) and `ASSETCATALOG_COMPILER_APPICON_NAME` in the flavor xcconfigs. Flavors without an image keep the current icon. Paths are saved under `icons` in `flutter-app-config.json`, so a bare `icons` rerun regenerates them; `validate-icons` checks the files and settings.
 
+```bash
+flutter-app-config splash --image branding/logo.png --background "#FFFFFF" --dark-background "#121212"
+flutter-app-config validate-splash
+```
+
+`splash` sets one native launch screen for all flavors, without a library (needs Pillow). The logo is drawn at 4x: a 400x300 PNG shows as 100x75 dp/pt. Android gets `launch_background.xml`, per-density `splash_logo.png` and Android 12+ `windowSplashScreenBackground`/`windowSplashScreenAnimatedIcon` in `values-v31` and `values-night-v31`; iOS gets the `LaunchImage` image set, a `LaunchBackground` color set and `LaunchScreen.storyboard` pointing at it. `--dark-image`/`--dark-background` add dark-mode variants. Settings are saved under `splash`, so a bare `splash` rerun regenerates them; `validate-splash` checks the files.
+
 Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported. Always build with a flavor.
 
 ## Structure

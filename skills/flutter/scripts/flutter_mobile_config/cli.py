@@ -9,6 +9,7 @@ from .config import ConfigError, config_path, load_or_infer, load_or_init, persi
 from .firebase import apply_firebase_args, configure_firebase, validate_firebase, validate_firebase_config
 from .flavors import configure_flavors, validate_flavors
 from .icons import apply_icon_args, configure_icons, validate_icons
+from .splash import apply_splash_args, configure_splash, validate_splash
 from .ios import ios_bundle_ids
 
 
@@ -42,6 +43,14 @@ def main(argv: list[str] | None = None) -> int:
             if changed:  # only after success, so a failed run writes nothing
                 write_config(config_path(root), config)
             return 0
+        if args.command == "splash":
+            changed = apply_splash_args(config, args)
+            print("\n".join(configure_splash(root, config)))
+            if changed:  # only after success, so a failed run writes nothing
+                write_config(config_path(root), config)
+            return 0
+        if args.command == "validate-splash":
+            return report_errors(validate_splash(root, config), "splash valid")
         if args.command == "validate-icons":
             return report_errors(validate_icons(root, config), "icons valid")
         if args.command == "validate-firebase":
@@ -85,6 +94,12 @@ def build_parser() -> argparse.ArgumentParser:
     icons = sub.add_parser("icons")
     icons.add_argument("--flavor", action="append", metavar="NAME=PATH", help="square PNG, at least 1024x1024")
     sub.add_parser("validate-icons")
+    splash = sub.add_parser("splash")
+    splash.add_argument("--image", metavar="PATH", help="logo PNG drawn at 4x")
+    splash.add_argument("--background", metavar="#RRGGBB")
+    splash.add_argument("--dark-image", metavar="PATH")
+    splash.add_argument("--dark-background", metavar="#RRGGBB")
+    sub.add_parser("validate-splash")
     return parser
 
 

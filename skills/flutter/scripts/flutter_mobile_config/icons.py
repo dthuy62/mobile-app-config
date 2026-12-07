@@ -55,7 +55,7 @@ def _adaptive(root: Path) -> bool:
     return (root / "android" / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml").exists()
 
 
-def _write(path: Path, data: bytes) -> None:
+def write_bytes(path: Path, data: bytes) -> None:
     if not path.exists() or path.read_bytes() != data:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -101,9 +101,9 @@ def configure_icons(root: Path, config: dict[str, Any], bundle_ids: dict[str, st
     for flavor, image in images.items():
         for path, size in _outputs(root, flavor, adaptive).items():
             if size is not None:
-                _write(path, _png(image, size, opaque=path.parent.suffix == ".appiconset"))
+                write_bytes(path, _png(image, size, opaque=path.parent.suffix == ".appiconset"))
             else:
-                _write(path, (CONTENTS_JSON if path.name == "Contents.json" else ADAPTIVE_XML).encode())
+                write_bytes(path, (CONTENTS_JSON if path.name == "Contents.json" else ADAPTIVE_XML).encode())
     run_ios("icons", _ios_payload(root, config))
     return [f"Icons set for: {', '.join(icons)}"]
 

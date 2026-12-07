@@ -20,7 +20,8 @@ The config file is `flutter-app-config.json` in the Flutter project root. It is 
       "production": {"project": ""}
     }
   },
-  "icons": {"development": "icons/dev.png"}
+  "icons": {"development": "icons/dev.png"},
+  "splash": {"image": "branding/logo.png", "background": "#FFFFFF", "darkBackground": "#121212"}
 }
 ```
 
@@ -31,4 +32,5 @@ The config file is `flutter-app-config.json` in the Flutter project root. It is 
 - `firebase.googleSignIn` mirrors `--google-sign-in`. `--create-apps` applies to that run only and is never stored.
 - `firebase.optionsDir` is where flutterfire writes the per-flavor options files.
 - `icons.<flavor>` is the source PNG (relative to the project root) for that flavor's launcher icon; `icons --flavor NAME=PATH` sets it.
+- `splash` holds `image`, `background` and optional `darkImage`, `darkBackground` (colors `#RRGGBB`); `splash` options update only the keys they pass.
 - Never store credentials or tokens in this file.
