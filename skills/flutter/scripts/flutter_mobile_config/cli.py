@@ -49,9 +49,9 @@ def run_firebase_command(root: Path, config: dict, args: argparse.Namespace) -> 
         validate_firebase_config(config)
         write_config(config_path(root), config)
     elif not config["firebase"].get("enabled"):
-        raise ConfigError("Firebase is not enabled; pass --flavor NAME=PROJECT, --create-apps or --google-sign-in")
+        raise ConfigError("Firebase is not enabled; pass --flavor NAME=PROJECT or --google-sign-in")
     validate_firebase_config(config)
-    print("\n".join(configure_firebase(root, config)))
+    print("\n".join(configure_firebase(root, config, args.create_apps)))
     return 0
 
 

@@ -20,12 +20,10 @@ from .ios import ios_bundle_ids, run_ios
 
 def apply_firebase_args(config: dict[str, Any], args: Any) -> bool:
     """Apply explicit CLI options to config; True when config should be written."""
-    if not any([args.flavor, args.create_apps, args.google_sign_in]):
+    if not (args.flavor or args.google_sign_in):
         return False
     firebase = config.setdefault("firebase", {})
     firebase["enabled"] = True
-    if args.create_apps:
-        firebase["createApps"] = True
     if args.google_sign_in:
         firebase["googleSignIn"] = True
     projects = firebase.setdefault("flavors", {})
@@ -93,8 +91,8 @@ def missing_apps(root: Path, config: dict[str, Any]) -> list[tuple[str, str, str
     return missing
 
 
-def check_apps(root: Path, config: dict[str, Any]) -> None:
-    if config["firebase"].get("createApps"):
+def check_apps(root: Path, config: dict[str, Any], create_apps: bool) -> None:
+    if create_apps:
         return
     missing = missing_apps(root, config)
     if missing:
@@ -217,12 +215,12 @@ def up_to_date_flavors(root: Path, config: dict[str, Any]) -> list[str]:
     return done
 
 
-def configure_firebase(root: Path, config: dict[str, Any]) -> list[str]:
+def configure_firebase(root: Path, config: dict[str, Any], create_apps: bool) -> list[str]:
     """Preflight, app check, flutterfire runs, Gradle plugin, then the iOS project step."""
     preflight_firebase(root, config)
-    check_apps(root, config)
+    check_apps(root, config, create_apps)
     messages = ["firebase app check passed"]
-    # flutterfire rewrites its Xcode phase on every run, so flavors that are already done are left alone.
+    # flutterfire is slow and calls the network, so flavors that are already done are left alone.
     skipped = up_to_date_flavors(root, config)
     for args in flutterfire_runs(root, config, [f for f in config["flavors"] if f not in skipped]):
         run_flutterfire(root, args)

@@ -1,6 +1,6 @@
 # Flutter flavors and per-flavor Firebase — design
 
-Date: 2026-12-07. Status: implemented in 1.4.0; revised 2026-12-07 after review (see "Review revisions").
+Date: 2026-12-07. Status: implemented in 1.4.0 and 1.4.1; revised 2026-12-07 after review (see "Review revisions").
 
 ## Intent
 
@@ -163,8 +163,8 @@ Preflight: Firebase CLI logged in (same message as Android), `flutterfire` on PA
 and `firebase_crashlytics` under `dependencies` in `pubspec.yaml` (`flutterfire` only sets up Crashlytics
 when it is there; adding packages is base-project work).
 
-Creating apps in Firebase projects is opt-in, as on Android (`firebase.createApps`, `--create-apps`,
-default false). Without it, preflight lists each project's apps (`firebase apps:list`) and stops, naming
+Creating apps in Firebase projects is opt-in (`--create-apps`, for that run only; unlike Android it is
+never stored in the config file). Without it, preflight lists each project's apps (`firebase apps:list`) and stops, naming
 every missing Android package or iOS bundle id, before `flutterfire` runs (it would otherwise register
 missing apps on its own). The skill tells the agent to confirm with the user before passing `--create-apps`.
 
@@ -240,7 +240,8 @@ Checked against a fresh Flutter 3.41.2 template and the first 1.4.0 draft:
 | `flutterfire` hangs even on `--version`                        | Constraints                       | done          |
 | Crashlytics needs `firebase_crashlytics` in `pubspec.yaml`      | `firebase` preflight              | done          |
 | Android helper would add `buildConfigFields` defaults          | Android paragraph of `flavors`    | done          |
-| Build phases need `flutterfire` on every build machine         | Constraints, `firebase` iOS steps | **open**      |
+| Build phases need `flutterfire` on every build machine         | Constraints, `firebase` iOS steps | 1.4.1         |
 | Flavor names differ from the Android CLI default               | Intent                            | no change     |
 
-Open work: `docs/superpowers/plans/2026-12-07-flutter-review-followups.md`.
+The Crashlytics phase must stay last; adding an app extension or a CocoaPods phase later needs a `firebase`
+rerun (`validate-firebase` reports it).

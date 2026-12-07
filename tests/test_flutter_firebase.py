@@ -67,6 +67,10 @@ def test_create_apps_skips_the_app_check(tmp_path):
     project = flavored_project(tmp_path)
     env = flutter_firebase_env(tmp_path, missing=[("dev-p", "ios", "com.example.flutterBasicApp.dev")])
     assert run_flutter_cli(project, "firebase", *FLAVORS, "--create-apps", env=env).returncode == 0
+    assert "createApps" not in (project / "flutter-app-config.json").read_text()
+    result = run_flutter_cli(project, "firebase", env=env)
+    assert result.returncode == 2
+    assert "com.example.flutterBasicApp.dev" in result.stderr
 
 
 def test_no_options_and_not_enabled_is_an_error(tmp_path):
@@ -81,7 +85,7 @@ def test_apply_args_and_validate():
     config = {"flavors": {"a": {}, "b": {}}, "firebase": {"enabled": False, "flavors": {"a": {"project": ""}}}}
     ns = SimpleNamespace(flavor=["a=pa"], create_apps=True, google_sign_in=False)
     assert apply_firebase_args(config, ns) is True
-    assert config["firebase"]["enabled"] and config["firebase"]["createApps"]
+    assert config["firebase"]["enabled"] and "createApps" not in config["firebase"]
     with pytest.raises(ConfigError, match="firebase.flavors.b.project"):
         validate_firebase_config(config)
     with pytest.raises(ConfigError, match="unknown flavor"):

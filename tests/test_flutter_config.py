@@ -23,7 +23,7 @@ def test_init_writes_default_config(tmp_path):
         "iosSuffix": ".staging",
     }
     assert config["flavors"]["production"]["appName"] == "Flutter Basic App"
-    assert config["firebase"]["enabled"] is False and config["firebase"]["createApps"] is False
+    assert config["firebase"]["enabled"] is False and "createApps" not in config["firebase"]
     assert list(config["firebase"]["flavors"]) == ["development", "staging", "production"]
 
 

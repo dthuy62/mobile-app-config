@@ -45,7 +45,6 @@ def default_config(app_name: str) -> dict[str, Any]:
         },
         "firebase": {
             "enabled": False,
-            "createApps": False,
             "optionsDir": "lib",
             "googleSignIn": False,
             "flavors": {name: {"project": ""} for name in DEFAULT_FLAVORS},
