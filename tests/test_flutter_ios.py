@@ -141,8 +141,7 @@ def runner_state(project):
     puts JSON.generate(
       "phases" => t.build_phases.map { |p| [p.display_name, p.respond_to?(:shell_script) ? p.shell_script : nil] },
       "out_of_date" => t.shell_script_build_phases.to_h { |p| [p.name, p.always_out_of_date] },
-      "inputs" => t.shell_script_build_phases.to_h { |p| [p.name, p.input_paths] },
-      "dsym" => t.build_configurations.to_h { |c| [c.name, c.build_settings["DEBUG_INFORMATION_FORMAT"]] })
+      "inputs" => t.shell_script_build_phases.to_h { |p| [p.name, p.input_paths] })
     """
     out = subprocess.run(
         ["ruby", "-rjson", "-rxcodeproj", "-e", script, str(project / "ios/Runner.xcodeproj")],
@@ -201,10 +200,6 @@ def test_firebase_configures_build_settings(tmp_path):
     copies = [script for name, script in state["phases"] if name == "Copy GoogleService-Info.plist"]
     assert copies == [COPY_SCRIPT]
     assert names.index("Copy GoogleService-Info.plist") == names.index("Resources") + 1
-    for name, value in state["dsym"].items():
-        if name.startswith(("Profile-", "Release-")):
-            assert value == "dwarf-with-dsym", name
-    assert state["dsym"]["Debug-staging"] == state["dsym"]["Debug"]
     assert names[-1] == "Upload Crashlytics symbols"
     assert [s for n, s in state["phases"] if n == "Upload Crashlytics symbols"] == [CRASHLYTICS_SCRIPT]
     assert not any("flutterfire" in (s or "") for _, s in state["phases"])

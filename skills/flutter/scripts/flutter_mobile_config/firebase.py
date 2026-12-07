@@ -128,7 +128,7 @@ def _ios_firebase_payload(root: Path, config: dict[str, Any]) -> tuple[dict[str,
 
 
 def configure_ios_firebase(root: Path, config: dict[str, Any]) -> bool:
-    """Copy phase, dSYM, Crashlytics phase and Google Sign-In settings; True when files changed."""
+    """Copy phase, Crashlytics phase and Google Sign-In settings; True when files changed."""
     payload, errors = _ios_firebase_payload(root, config)
     if errors:
         raise ConfigError("\n".join(errors))

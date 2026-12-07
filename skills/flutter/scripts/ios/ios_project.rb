@@ -197,7 +197,6 @@ def configure_firebase(run, payload)
   runner = runner_target(project)
   before = run.issues.size
   configure_copy_phase(run, runner)
-  configure_dsym(run, runner)
   configure_crashlytics(run, runner)
   project.save if run.fix && run.issues.size > before
   return unless payload["googleSignIn"]
@@ -231,17 +230,6 @@ def configure_copy_phase(run, runner)
   return if phases.index(phase) > phases.index(resources)
 
   run.issue("#{RUNNER} #{COPY_PHASE} must run after Copy Bundle Resources") { place.call(phase) }
-end
-
-def configure_dsym(run, runner)
-  runner.build_configurations.each do |config|
-    next unless config.name.start_with?("Profile-", "Release-")
-    next if config.build_settings["DEBUG_INFORMATION_FORMAT"] == "dwarf-with-dsym"
-
-    run.issue("#{RUNNER} #{config.name} DEBUG_INFORMATION_FORMAT is not dwarf-with-dsym") do
-      config.build_settings["DEBUG_INFORMATION_FORMAT"] = "dwarf-with-dsym"
-    end
-  end
 end
 
 def configure_crashlytics(run, runner)

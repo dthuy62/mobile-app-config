@@ -182,13 +182,14 @@ Then, once (Ruby):
 - A "Copy GoogleService-Info.plist" run-script phase that picks the plist from the `CONFIGURATION` suffix
   and copies it into the built app bundle (`${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/`), never into a
   source file. Fails the build if the plist is missing.
-- `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on all `Profile-*` and `Release-*` configs.
+- No dSYM setting: the Flutter template already sets `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on
+  Profile/Release, and flavor configs copy their base config's settings.
 - Remove every build phase `flutterfire` added that calls `flutterfire` at build time: the
   "FlutterFire: "flutterfire bundle-service-file"" phase (the copy phase above replaces it) and the
   "FlutterFire: "flutterfire upload-crashlytics-symbols"" phase.
 - Add one "Upload Crashlytics symbols" run-script phase, last in the target, that calls the Crashlytics
   `run` script directly, found under `$PODS_ROOT/FirebaseCrashlytics/run` (CocoaPods) or
-  `<DerivedData>/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run` derived from `$BUILD_ROOT`, as
+  `<DerivedData>/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run` derived from `$BUILD_ROOT`
   (Swift Package Manager), and
   skips with a warning when neither exists. It passes `-gsp` the plist in the built app bundle, which the
   copy phase already filled for the right flavor, so no per-config mapping is needed. Runs only for
@@ -204,7 +205,7 @@ Then, once (Ruby):
   Podfile map, unique bundle ids.
 - `validate-firebase`: files exist per flavor, package and bundle ids inside them match, `firebase.json`
   has all nine iOS configs, copy phase and Crashlytics phase present, the Crashlytics phase last, no build
-  phase that calls `flutterfire upload-crashlytics-symbols` or `flutterfire bundle-service-file`, dSYM setting on Profile/Release.
+  phase that calls `flutterfire upload-crashlytics-symbols` or `flutterfire bundle-service-file`.
 
 ### Tests
 
