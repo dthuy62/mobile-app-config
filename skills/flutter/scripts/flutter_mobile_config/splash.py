@@ -41,12 +41,16 @@ def _image(root: Path, source: str) -> Any:
         raise ConfigError(f"Cannot read splash image {root / source}: {exc}") from exc
 
 
+def _encode(image: Any) -> bytes:
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    return out.getvalue()
+
+
 def _png(image: Any, size: tuple[int, int]) -> bytes:
     from PIL import Image
 
-    out = io.BytesIO()
-    image.resize(size, Image.LANCZOS).save(out, "PNG")
-    return out.getvalue()
+    return _encode(image.resize(size, Image.LANCZOS))
 
 
 def _scaled(image: Any, scale: float) -> tuple[int, int]:
@@ -116,7 +120,7 @@ def _outputs(root: Path, splash: dict[str, Any], light: Any = None, dark: Any = 
     for density, scale in ANDROID_SCALES.items():
         files[root / RES / f"drawable-{density}" / "splash_logo.png"] = png(light, light and _scaled(light, scale))
     # Android 12+ masks the icon to a 192dp circle inside 288dp: 0.47 keeps a square logo's corners.
-    files[root / RES / "drawable-nodpi" / "splash_icon.png"] = None if light is None else _png(padded(light, 1152, 0.47), (1152, 1152))
+    files[root / RES / "drawable-nodpi" / "splash_icon.png"] = None if light is None else _encode(padded(light, 1152, 0.47))
     files[root / RES / "values-v31" / "styles.xml"] = _v31_styles(
         _launch_parent(root, "values", "@android:style/Theme.Light.NoTitleBar"), background)
     # values-night outranks values-v31, so dark devices need values-night-v31 even with no dark colors.
@@ -127,8 +131,8 @@ def _outputs(root: Path, splash: dict[str, Any], light: Any = None, dark: Any = 
     if splash.get("darkImage"):
         for density, scale in ANDROID_SCALES.items():
             files[root / RES / f"drawable-night-{density}" / "splash_logo.png"] = png(dark, dark and _scaled(dark, scale))
-        files[root / RES / "drawable-night-nodpi" / "splash_icon.png"] = None if dark is None else _png(
-            padded(dark, 1152, 0.47), (1152, 1152))
+        files[root / RES / "drawable-night-nodpi" / "splash_icon.png"] = None if dark is None else _encode(
+            padded(dark, 1152, 0.47))
 
     imageset = root / ASSETS / "LaunchImage.imageset"
     images = []
@@ -160,22 +164,46 @@ def _checked(config: dict[str, Any]) -> dict[str, Any]:
     return splash
 
 
+def _read_storyboard(root: Path) -> str:
+    try:
+        return (root / STORYBOARD).read_text()
+    except OSError as exc:
+        raise ConfigError(f"Cannot read {STORYBOARD}: {exc}") from exc
+
+
+def _stale_night_files(root: Path) -> list[Path]:
+    """Dark-mode files a run with dark options writes; a run without them must remove them."""
+    res, imageset = root / RES, root / ASSETS / "LaunchImage.imageset"
+    names = ("launch_background.xml", "splash_logo.png", "splash_icon.png")
+    return [p for name in names for p in res.glob(f"drawable-night*/{name}")] + list(imageset.glob("LaunchImageDark*.png"))
+
+
 def configure_splash(root: Path, config: dict[str, Any]) -> list[str]:
     splash = _checked(config)
     load_pillow()
     light = _image(root, splash["image"])
     dark = _image(root, splash["darkImage"]) if splash.get("darkImage") else None
-    storyboard = root / STORYBOARD
-    text = _storyboard(storyboard.read_text(), splash["background"], _scaled(light, 1))  # refuses before any write
-    for path, data in _outputs(root, splash, light, dark).items():
+    # Refuse before any write: an unknown storyboard, or v31 styles this command would overwrite.
+    text = _storyboard(_read_storyboard(root), splash["background"], _scaled(light, 1))
+    for folder in ("values-v31", "values-night-v31"):
+        path = root / RES / folder / "styles.xml"
+        others = sorted(set(re.findall(r'<style name="([^"]+)"', path.read_text())) - {"LaunchTheme"}) if path.exists() else []
+        if others:
+            raise ConfigError(f"{path.relative_to(root)} also defines {', '.join(others)}; move them out, then rerun splash")
+    outputs = _outputs(root, splash, light, dark)
+    for path in _stale_night_files(root):
+        if path not in outputs:
+            path.unlink()
+    for path, data in outputs.items():
         write_bytes(path, data)
-    write_bytes(storyboard, text.encode())
+    write_bytes(root / STORYBOARD, text.encode())
     return ["Splash screen set for all flavors"]
 
 
 def validate_splash(root: Path, config: dict[str, Any]) -> list[str]:
     splash = _checked(config)
     errors = [f"Missing {path.relative_to(root)}" for path in _outputs(root, splash) if not path.exists()]
-    if 'name="LaunchBackground"' not in (root / STORYBOARD).read_text():
+    storyboard = root / STORYBOARD
+    if not storyboard.exists() or 'name="LaunchBackground"' not in storyboard.read_text():
         errors.append(f"{STORYBOARD} does not use the LaunchBackground color")
     return errors

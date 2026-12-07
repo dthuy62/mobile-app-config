@@ -120,3 +120,37 @@ def test_validate_splash_reports_missing_files(tmp_path):
     result = run_flutter_cli(project, "validate-splash")
     assert result.returncode == 1
     assert "drawable-hdpi/splash_logo.png" in result.stderr
+
+
+def test_splash_removing_dark_options_deletes_night_files(tmp_path):
+    project = project_with_logos(tmp_path)
+    args = ("splash", "--image", "logo.png", "--background", "#FFFFFF")
+    assert run_flutter_cli(project, *args, "--dark-image", "dark.png", "--dark-background", "#000000").returncode == 0
+    config = json.loads(read(project, "flutter-app-config.json"))
+    config["splash"] = {"image": "logo.png", "background": "#FFFFFF"}
+    (project / "flutter-app-config.json").write_text(json.dumps(config))
+    assert run_flutter_cli(project, "splash").returncode == 0
+    assert not list((project / RES).glob("drawable-night*/*"))
+    assert not list((project / ASSETS / "LaunchImage.imageset").glob("LaunchImageDark*"))
+    assert run_flutter_cli(project, "validate-splash").returncode == 0
+
+
+def test_splash_refuses_foreign_v31_styles(tmp_path):
+    project = project_with_logos(tmp_path)
+    styles = project / RES / "values-v31/styles.xml"
+    styles.parent.mkdir(parents=True)
+    styles.write_text('<resources>\n    <style name="NormalTheme" parent="x" />\n</resources>\n')
+    before = git_snapshot(project)
+    result = run_flutter_cli(project, "splash", "--image", "logo.png", "--background", "#FFFFFF")
+    assert result.returncode == 2
+    assert "values-v31/styles.xml" in result.stderr and "NormalTheme" in result.stderr
+    assert git_snapshot(project) == before
+
+
+def test_validate_splash_without_storyboard_is_an_error_not_a_crash(tmp_path):
+    project = project_with_logos(tmp_path)
+    assert run_flutter_cli(project, "splash", "--image", "logo.png", "--background", "#FFFFFF").returncode == 0
+    (project / STORYBOARD).unlink()
+    result = run_flutter_cli(project, "validate-splash")
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr and "LaunchScreen.storyboard" in result.stderr

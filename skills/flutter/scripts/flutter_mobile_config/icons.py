@@ -38,21 +38,23 @@ def apply_icon_args(config: dict[str, Any], values: list[str] | None) -> bool:
     return bool(values)
 
 
-def _outputs(root: Path, flavor: str, adaptive: bool) -> dict[Path, int | None]:
+def _outputs(root: Path, flavor: str, adaptive: str | None) -> dict[Path, int | None]:
     """Every file `icons` writes for a flavor -> its PNG size (None for text files)."""
     res = root / "android" / "app" / "src" / flavor / "res"
     iconset = root / "ios" / "Runner" / "Assets.xcassets" / f"AppIcon-{flavor}.appiconset"
     files: dict[Path, int | None] = {res / folder / "ic_launcher.png": size for folder, size in DENSITIES.items()}
     if adaptive:  # main's adaptive icon would win over the flavor's legacy mipmaps on API 26+
         files[res / "drawable-nodpi" / "ic_launcher_flavor.png"] = 432
-        files[res / "mipmap-anydpi-v26" / "ic_launcher.xml"] = None
+        files[res / adaptive / "ic_launcher.xml"] = None
     files[iconset / "icon.png"] = 1024
     files[iconset / "Contents.json"] = None
     return files
 
 
-def _adaptive(root: Path) -> bool:
-    return (root / "android" / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml").exists()
+def _adaptive(root: Path) -> str | None:
+    """The folder of main's adaptive icon; the flavor's goes in the same one so it overrides it."""
+    res = root / "android" / "app" / "src" / "main" / "res"
+    return next((d for d in ("mipmap-anydpi-v26", "mipmap-anydpi") if (res / d / "ic_launcher.xml").exists()), None)
 
 
 def write_bytes(path: Path, data: bytes) -> None:
@@ -93,6 +95,9 @@ def configure_icons(root: Path, config: dict[str, Any], bundle_ids: dict[str, st
     icons = config.get("icons", {})
     if not icons:
         raise ConfigError("No icons configured; pass --flavor NAME=PATH")
+    for flavor in icons:
+        if flavor not in config["flavors"]:
+            raise ConfigError(f"Unknown flavor {flavor!r} in icons; expected one of: {', '.join(config['flavors'])}")
     if validate_flavors(root, config, bundle_ids):
         raise ConfigError("Flavors are not configured; run flutter-app-config flavors first")
     load_pillow()

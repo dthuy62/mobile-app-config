@@ -69,14 +69,15 @@ def test_icons_end_to_end(tmp_path):
     assert run_flutter_cli(project, "validate-icons").returncode == 0
 
 
-def test_icons_adaptive_when_main_has_one(tmp_path):
+@pytest.mark.parametrize("folder", ["mipmap-anydpi-v26", "mipmap-anydpi"])
+def test_icons_adaptive_when_main_has_one(tmp_path, folder):
     project = flavored(tmp_path)
-    main = project / "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"
+    main = project / "android/app/src/main/res" / folder / "ic_launcher.xml"
     main.parent.mkdir(parents=True)
     main.write_text("<adaptive-icon />\n")
     assert run_flutter_cli(project, "icons", "--flavor", "development=icon.png").returncode == 0
     res = project / "android/app/src/development/res"
-    assert "@drawable/ic_launcher_flavor" in (res / "mipmap-anydpi-v26/ic_launcher.xml").read_text()
+    assert "@drawable/ic_launcher_flavor" in (res / folder / "ic_launcher.xml").read_text()
     assert Image.open(res / "drawable-nodpi/ic_launcher_flavor.png").size == (432, 432)
 
 
@@ -114,3 +115,15 @@ def test_validate_icons_reports_missing_files(tmp_path):
     result = run_flutter_cli(project, "validate-icons")
     assert result.returncode == 1
     assert "mipmap-hdpi/ic_launcher.png" in result.stderr
+
+
+def test_icons_rejects_icon_for_removed_flavor(tmp_path):
+    project = flavored(tmp_path)
+    config = json.loads((project / "flutter-app-config.json").read_text())
+    config["icons"] = {"qa": "icon.png"}
+    (project / "flutter-app-config.json").write_text(json.dumps(config))
+    before = git_snapshot(project)
+    result = run_flutter_cli(project, "icons")
+    assert result.returncode == 2
+    assert "Unknown flavor 'qa'" in result.stderr
+    assert git_snapshot(project) == before
