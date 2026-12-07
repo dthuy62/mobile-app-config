@@ -1,0 +1,201 @@
+# Flutter flavors and per-flavor Firebase — design
+
+Date: 2026-12-07. Status: draft, awaiting approval.
+
+## Intent
+
+The team is building a shared Flutter base project for real company apps (structure from
+`tsnAnh/flutter-agentic-starter`, agent layer from `android-agentic-starter`). Every app needs
+`development`, `staging` and `production` flavors on Android and iOS, and each flavor talks to its own
+Firebase project (or other backend). Today this is set up by hand, as in `sora-note-app`, which works but
+took many manual Xcode and Gradle edits and some fragile scripts.
+
+This plugin already does flavors and Firebase deterministically for native Android. This work adds the
+same for Flutter projects, both platforms, so an agent (or a developer) can run one command per concern
+and get a project that builds every flavor and reports crashes to the right Firebase project.
+
+Reference implementation to learn from: `sora-note-app` (flavor names, folder layout, Crashlytics on iOS).
+
+## Goals
+
+- `flutter-flavors`: one command adds `development`, `staging`, `production` to a Flutter project being set
+  up as a base (standard layout, see Constraints), on Android and iOS, so that `flutter run --flavor <name>`
+  works for each. The plugin speeds up building a base project; it is not tied to `flutter create`.
+- `flutter-firebase`: one command connects each flavor to its own Firebase project on both platforms,
+  including Crashlytics dSYM upload on iOS to the right project per flavor.
+- Matching `validate-*` commands that only read and report.
+- Every command is idempotent: a second run changes nothing.
+
+## Non-goals (this round)
+
+- Existing or hand-modified projects (Groovy `build.gradle`, customised `project.pbxproj`). The commands
+  detect them and stop with a clear message; they do not try to migrate them.
+- Per-flavor app icons, splash screens, package/bundle rename (the base project's setup wizard renames).
+- Dart code that selects the flavor at runtime (the base project owns that; it should read Flutter's
+  `appFlavor`). The plugin only generates files Firebase tooling produces plus config examples.
+- `.vscode/launch.json`, CI, signing, distribution.
+- Flavor-specific services other than Firebase. The per-flavor `<flavor>_configs.json` (below) is where
+  other backend values go; the plugin creates the example files only.
+
+## Anti-goals (a failure even if it technically works)
+
+- A corrupted `project.pbxproj`, or one Xcode/CocoaPods silently rewrites on the next open or `pod install`.
+- Any build step that writes to a tracked file (sora-note-app's script edits `Runner/Info.plist` on every
+  build; do not repeat that).
+- Steps that still need manual clicks in Xcode or Android Studio after the command succeeds.
+- Secrets committed by the plugin. Firebase client config files (`google-services.json`,
+  `GoogleService-Info.plist`, `firebase_options_<flavor>.dart`, `firebase.json`) are not secrets and stay
+  tracked, as in sora-note-app, so a fresh clone builds every flavor. Only `*_configs.json` is ignored.
+
+## Constraints
+
+- Python 3.9+, stdlib only for the CLI (same as the Android CLI). Pillow stays optional and unused here.
+- iOS project edits use Ruby with the `xcodeproj` gem (the library CocoaPods uses). Decided with the user.
+  The CLI checks `ruby -e 'require "xcodeproj"'` up front and stops with an install hint if missing.
+- Firebase uses the Firebase CLI login plus `flutterfire` CLI, as the Android command uses the Firebase CLI.
+  `flutterfire` asks interactively to self-update (observed with 1.3.2 when 1.5.0 exists) and hangs a
+  non-interactive run; always run it with stdin closed and a non-interactive environment, and fail with a
+  clear message on timeout.
+- Target: a Flutter project with the standard layout that a base project has: `android/app/build.gradle.kts`,
+  `android/settings.gradle.kts`, `ios/Runner.xcodeproj` with `Debug`/`Release`/`Profile` and a `Runner`
+  scheme, and `ios/Podfile` (CocoaPods). The team base project (copied from `tsnAnh/flutter-agentic-starter`,
+  which already has a Podfile but uses Groovy) converts `android/` to `.kts` before using these commands;
+  that conversion is base-project work.
+- Must run on the CI image (ubuntu): `xcodeproj` works on Linux, Xcode is not needed for these edits.
+
+## Approaches considered
+
+| Option                                   | Trade-off                                                                                  | Chosen |
+|------------------------------------------|--------------------------------------------------------------------------------------------|--------|
+| A. Ruby script using `xcodeproj` gem      | Battle-tested API for build configs, phases, schemes; adds Ruby next to Python             | yes    |
+| B. Python only, edit `pbxproj` directly   | One language, but the format is fragile; duplicating configs with IDs is easy to get wrong | no     |
+| C. Wrap `flutter_flavorizr`               | Least code, but adds a dev dependency to every app and its own layout; hard to match sora  | no     |
+
+Firebase has one sensible way: drive `flutterfire configure` (it already writes `firebase_options*.dart`,
+`firebase.json` build-configuration entries and the "FlutterFire: upload-crashlytics-symbols" phase that
+sora-note-app has) and add only what it does not do.
+
+## Design
+
+### Where it lives
+
+- New skills `skills/flutter/` (entry and routing, like `skills/android/`), `skills/flutter-flavors/`,
+  `skills/flutter-firebase/`. Help: add a Flutter section to the existing help skill.
+- New package `skills/flutter/scripts/flutter_mobile_config/` with its own CLI entry
+  `skills/flutter/scripts/flutter-app-config`, plus `skills/flutter/scripts/ios/*.rb`.
+- Android edits reuse `android_mobile_config.gradle_kts` by building an Android-shaped config in memory and
+  calling it with root `android/`. No copy of Gradle logic.
+- Register skills in both plugin manifests, `scripts/validate_skill.py` and `tests/test_skill_structure.py`.
+
+### Config file: `flutter-app-config.json` at the Flutter project root
+
+Inferred in memory when missing; written only by `init` or when explicit options are passed (same rule as
+the Android CLI).
+
+```json
+{
+  "appName": "My App",
+  "flavors": {
+    "development": { "appName": "[DEV] My App", "androidSuffix": ".dev",     "iosSuffix": ".dev" },
+    "staging":     { "appName": "[STG] My App", "androidSuffix": ".staging", "iosSuffix": ".staging" },
+    "production":  { "appName": "My App",       "androidSuffix": "",         "iosSuffix": "" }
+  },
+  "firebase": {
+    "enabled": false,
+    "optionsDir": "lib",
+    "googleSignIn": false,
+    "flavors": {
+      "development": { "project": "" },
+      "staging":     { "project": "" },
+      "production":  { "project": "" }
+    }
+  }
+}
+```
+
+Base `applicationId` and iOS bundle id are read from the project, not stored.
+
+### `flutter-app-config flavors`
+
+Preflight: refuse when `android/app/build.gradle` (Groovy) exists, when `build.gradle.kts` is missing, or
+when the Xcode project has build configurations other than `Debug`/`Release`/`Profile` and the ones this
+command creates.
+
+Android (via existing Gradle code): `productFlavors` with `applicationIdSuffix` and a per-flavor app name
+resource, as the Android command does today.
+
+iOS (Ruby):
+- For each flavor and each of `Debug`/`Profile`/`Release`, create `<Base>-<flavor>` on the project and the
+  `Runner` target by duplicating the base configuration's settings.
+- Each target config's base file is `ios/Flutter/<Base>-<flavor>.xcconfig`, generated with:
+  `#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.<base>-<flavor>.xcconfig"`,
+  `#include "Generated.xcconfig"`, `PRODUCT_BUNDLE_IDENTIFIER`, `APP_DISPLAY_NAME`.
+  The target-level `PRODUCT_BUNDLE_IDENTIFIER` is removed from flavor configs so the xcconfig wins.
+- `Info.plist`: `CFBundleDisplayName` = `$(APP_DISPLAY_NAME)`.
+- Shared scheme `ios/Runner.xcodeproj/xcshareddata/xcschemes/<flavor>.xcscheme`: Run/Test use
+  `Debug-<flavor>`, Profile uses `Profile-<flavor>`, Archive uses `Release-<flavor>`.
+- `ios/Podfile`: the `project 'Runner', {...}` map lists every new config as `:debug` (`Debug-*`) or
+  `:release` (`Profile-*`, `Release-*`). The Podfile is part of the expected layout: if it is missing,
+  preflight stops and says to generate it first (`flutter build ios --config-only`), so no config is left
+  out of the map. `validate-flavors` reports a map that misses a config.
+- iOS bundle ids differ per flavor so all three install side by side (unlike sora-note-app).
+
+Dart side: `<flavor>_configs.json.example` at the root (empty values, e.g. `BASE_URL`) and `.gitignore`
+entries for `*_configs.json`. Run as `flutter run --flavor <f> --dart-define-from-file=<f>_configs.json`.
+
+### `flutter-app-config firebase`
+
+Requires `firebase.enabled` and a project per flavor (two flavors may name the same project).
+Preflight: Firebase CLI logged in (same message as Android), `flutterfire` on PATH, flavors already applied.
+
+Creating apps in Firebase projects is opt-in, as on Android (`firebase.createApps`, `--create-apps`,
+default false). Without it, preflight lists each project's apps (`firebase apps:list`) and stops, naming
+every missing Android package or iOS bundle id, before `flutterfire` runs (it would otherwise register
+missing apps on its own). The skill tells the agent to confirm with the user before passing `--create-apps`.
+
+Per flavor:
+1. Run `flutterfire configure` for that flavor's project, Android package and iOS bundle id, writing
+   `<optionsDir>/firebase_options_<flavor>.dart`, `android/app/src/<flavor>/google-services.json`,
+   `ios/flavors/<flavor>/GoogleService-Info.plist`, and the `firebase.json` entry with
+   `uploadDebugSymbols: true` for each of the three iOS build configs of the flavor. Repeat for the configs
+   if `flutterfire` takes one build config per run.
+2. Ensure `com.google.gms.google-services` is applied once. `flutterfire` may already add it to
+   `settings.gradle.kts`; only call the existing Android helper when it is absent, since declaring it in
+   both places breaks the Gradle build. Verify against a real `flutterfire` run.
+
+Then, once (Ruby):
+- A "Copy GoogleService-Info.plist" run-script phase that picks the plist from the `CONFIGURATION` suffix
+  and copies it into the built app bundle (`${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/`), never into a
+  source file. Fails the build if the plist is missing.
+- `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on all `Profile-*` and `Release-*` configs.
+- Confirm the "FlutterFire: upload-crashlytics-symbols" phase exists and passes the build configuration;
+  it must find the Crashlytics `run` script for both CocoaPods and Swift Package Manager, as sora-note-app's
+  version does. Add or fix it if `flutterfire` did not.
+- With `googleSignIn: true`: write `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` from each flavor's plist into
+  that flavor's xcconfigs; `Info.plist` gets `GIDClientID = $(GID_CLIENT_ID)` and a URL scheme
+  `$(REVERSED_CLIENT_ID)`.
+
+### Validation
+
+- `validate-flavors`: Android via existing check; iOS read-only Ruby check of configs, xcconfigs, schemes,
+  Podfile map, unique bundle ids.
+- `validate-firebase`: files exist per flavor, package and bundle ids inside them match, `firebase.json`
+  has all nine iOS configs, copy phase and Crashlytics phase present, dSYM setting on Profile/Release.
+
+### Tests
+
+- Fixture: a trimmed Flutter project in the target layout committed under `tests/fixtures/flutter_basic_app/`
+  (Android kts files, `ios/Runner.xcodeproj`, `ios/Podfile`, `Info.plist`). Record the Flutter version used.
+- Refusal test: missing `ios/Podfile`.
+- Run each command twice; the second run produces no diff (idempotency).
+- iOS tests need Ruby + `xcodeproj`: CI installs them; locally they skip with a reason if missing.
+- Firebase tests use a fake `flutterfire` and `firebase` on `PATH` that write known files; no network.
+- Refusal tests: Groovy Android project, extra Xcode configs.
+
+## Calls left to the builder
+
+- Exact `flutterfire configure` flags for the installed versions (verify 1.3.2 and 1.5.0) and whether one
+  run can cover several iOS build configs.
+- Exact Ruby API calls; whether to keep one Ruby script with subcommands or several.
+- Wording of skill files, following the existing Android skills' shape.
+- Version bump and CHANGELOG entry.

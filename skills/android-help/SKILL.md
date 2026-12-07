@@ -16,6 +16,19 @@ Display this quick reference. One-shot only; do not change files unless the user
 | `/android-assets` | Generate Android app assets |
 | `/android-network-security` | Configure optional network-security XML |
 
+Flutter (Android and iOS), CLI at `../flutter/scripts/flutter-app-config`, cwd at the Flutter project root:
+
+| Command | Purpose |
+|---|---|
+| `/flutter` | General Flutter skill entry and routing |
+| `/flutter-flavors` | Configure development/staging/production flavors on Android and iOS |
+| `/flutter-firebase` | Configure Firebase per flavor (flutterfire, Crashlytics, Google Sign-In) |
+
+```bash
+flutter-app-config flavors
+flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg --flavor production=my-prod
+```
+
 Use the bundled CLI at `../android/scripts/mobile-app-config`, resolved relative to this `SKILL.md`. Run it with cwd set to the Android project root.
 
 ```bash

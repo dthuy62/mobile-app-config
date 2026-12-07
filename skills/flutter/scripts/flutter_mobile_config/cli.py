@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import ConfigError, config_path, load_or_infer, load_or_init, persist_app_name, preflight_layout, write_config
+from .firebase import apply_firebase_args, configure_firebase, validate_firebase, validate_firebase_config
+from .flavors import configure_flavors, validate_flavors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    try:
+        # Preflight runs on the inferred or on-disk config before anything is written.
+        preflight_layout(root, load_or_infer(root))
+        if args.command == "init":
+            config, created = load_or_init(root, force=args.force)
+            print(f"{'Wrote' if created else 'Using existing'} {config_path(root)}")
+            print(f"flavors={','.join(config['flavors'])}")
+            return 0
+        config = load_or_infer(root)
+        if args.command == "flavors":
+            lines = configure_flavors(root, config)
+            if persist_app_name(root, config):  # only after success, so a failed run writes nothing
+                print(f"Saved appName {config['appName']!r} to {config_path(root)}")
+            print("\n".join(lines))
+            return 0
+        if args.command == "validate-flavors":
+            return report_errors(validate_flavors(root, config), "flavors valid")
+        if args.command == "firebase":
+            return run_firebase_command(root, config, args)
+        if args.command == "validate-firebase":
+            if not config["firebase"].get("enabled"):
+                raise ConfigError("Firebase is not enabled; run firebase first")
+            validate_firebase_config(config)
+            return report_errors(validate_firebase(root, config), "firebase valid")
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    parser.print_help()
+    return 1
+
+
+def run_firebase_command(root: Path, config: dict, args: argparse.Namespace) -> int:
+    if apply_firebase_args(config, args):
+        validate_firebase_config(config)
+        write_config(config_path(root), config)
+    elif not config["firebase"].get("enabled"):
+        raise ConfigError("Firebase is not enabled; pass --flavor NAME=PROJECT, --create-apps or --google-sign-in")
+    validate_firebase_config(config)
+    print("\n".join(configure_firebase(root, config)))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=Path(sys.argv[0]).name)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="Flutter project root")
+    sub = parser.add_subparsers(dest="command", required=True)
+    init = sub.add_parser("init")
+    init.add_argument("--force", action="store_true")
+    sub.add_parser("flavors")
+    sub.add_parser("validate-flavors")
+    sub.add_parser("validate-firebase")
+    firebase = sub.add_parser("firebase")
+    firebase.add_argument("--flavor", action="append", metavar="NAME=PROJECT")
+    firebase.add_argument("--create-apps", action="store_true")
+    firebase.add_argument("--google-sign-in", action="store_true")
+    return parser
+
+
+def report_errors(errors: list[str], ok_message: str) -> int:
+    if not errors:
+        print(ok_message)
+        return 0
+    for error in errors:
+        print(f"error: {error}", file=sys.stderr)
+    return 1

@@ -20,6 +20,9 @@ SKILL_NAMES = [
     "android-assets",
     "android-network-security",
     "android-help",
+    "flutter",
+    "flutter-flavors",
+    "flutter-firebase",
     "figma-variables-to-flutter-export",
 ]
 FORBIDDEN_SKILL_TEXT = ["~/.codex/skills", "/Users/", ".codex/plugins/cache", "android-mobile-config"]

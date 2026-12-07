@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Added Flutter skills `flutter`, `flutter-flavors` and `flutter-firebase` with the `flutter-app-config` CLI: `development`/`staging`/`production` flavors on Android and iOS (build configurations, xcconfig files, schemes, Podfile map) and per-flavor Firebase through flutterfire, including the iOS plist copy phase, dSYM and Crashlytics upload.
+- Needs Ruby with the `xcodeproj` gem, Firebase CLI and `flutterfire`. CI now installs Ruby and `xcodeproj`.
+- Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported.
+
 ## 1.3.1
 
 - Fixed `firebase` writing a broken `google-services.json` and reporting success: Firebase CLI returns the config as `{fileName, fileContents}`, which is now unpacked. An unusable SDK config now stops the command before anything is written.

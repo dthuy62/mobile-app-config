@@ -80,12 +80,12 @@ def validate_firebase_config(config: dict[str, Any]) -> None:
                 raise ConfigError(f"firebase.flavors.{flavor}.project is required for mode=per-flavor")
 
 
-def preflight_firebase() -> None:
+def preflight_firebase(rerun_command: str = "mobile-app-config firebase") -> None:
     if shutil.which("firebase") is None:
         raise ConfigError("firebase CLI not found; install firebase-tools")
     result = run_firebase(["projects:list", "--json"])
     if result.returncode != 0:
-        raise ConfigError("Firebase CLI is not logged in. Run: firebase login. Then rerun: mobile-app-config firebase")
+        raise ConfigError(f"Firebase CLI is not logged in. Run: firebase login. Then rerun: {rerun_command}")
 
 
 def firebase_targets(root: Path, config: dict[str, Any]) -> list[dict[str, str]]:

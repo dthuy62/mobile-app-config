@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flutter App Config: Flavors"
+  short_description: "Configure Flutter flavors on Android and iOS"
+  default_prompt: "Use $flutter-flavors to configure development/staging/production flavors in a Flutter project."

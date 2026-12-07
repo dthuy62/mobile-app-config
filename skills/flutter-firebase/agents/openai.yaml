@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flutter App Config: Firebase"
+  short_description: "Configure Firebase per Flutter flavor"
+  default_prompt: "Use $flutter-firebase to configure Firebase for Flutter flavors on Android and iOS."

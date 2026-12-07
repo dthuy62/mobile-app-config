@@ -17,6 +17,7 @@ The plugin supports two install paths: the Codex Marketplace and the Claude Code
 - Generate legacy launcher icons, adaptive icons, optional themed icons, and XML-only splash screens.
 - Configure Android network-security XML only when explicitly enabled.
 - Refuse broad production cleartext traffic unless explicitly allowed.
+- Configure Flutter flavors and per-flavor Firebase on Android and iOS (see Flutter below).
 - Convert Figma Variables JSON, Figma MCP variables, or plain text design tokens into Flutter design-system Dart files.
 - Expose focused command-style skills:
   - `$android`
@@ -27,6 +28,9 @@ The plugin supports two install paths: the Codex Marketplace and the Claude Code
   - `$android-network-security`
   - `$figma-variables-to-flutter-export`
   - `$android-help`
+  - `$flutter`
+  - `$flutter-flavors`
+  - `$flutter-firebase`
 
 ## Prerequisites
 
@@ -34,6 +38,7 @@ The plugin supports two install paths: the Codex Marketplace and the Claude Code
 - Python 3.9 or newer.
 - An Android project with a Kotlin Gradle app module, usually `app/build.gradle.kts`.
 - Optional: Firebase CLI for Firebase setup.
+- Flutter skills: Ruby with the `xcodeproj` gem (`gem install xcodeproj`), Firebase CLI logged in (`firebase login`) the `flutterfire` CLI (`dart pub global activate flutterfire_cli`), and `firebase_core` plus `firebase_crashlytics` in the project `pubspec.yaml` dependencies.
 - Optional: Pillow 10 or newer for asset generation.
 
 Install optional local CLI dependencies when developing this plugin:
@@ -268,6 +273,27 @@ Default behavior:
 - `assets` exits as a clear no-op unless `assets.enabled=true` or asset flags are provided.
 - `network-security` exits as a clear no-op unless `networkSecurity.enabled=true`.
 
+## Flutter flavors and Firebase
+
+Run from the Flutter project root. Expected layout: `android/app/build.gradle.kts`, `android/settings.gradle.kts`, `ios/Runner.xcodeproj` and `ios/Podfile` (if missing: `flutter build ios --config-only`). Groovy Gradle projects are refused.
+
+```bash
+python3 /path/to/mobile-app-config/skills/flutter/scripts/flutter-app-config flavors
+cd ios && pod install
+flutter run --flavor development --dart-define-from-file=development_configs.json
+```
+
+`flavors` creates `development`, `staging` and `production` on Android (productFlavors, per-flavor `app_name`, manifest label `@string/app_name`) and iOS (9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map), plus `<flavor>_configs.json.example` files and a `*_configs.json` `.gitignore` entry.
+
+```bash
+flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg --flavor production=my-prod
+flutter-app-config validate-firebase
+```
+
+`firebase` needs one Firebase project per flavor. It stops and lists missing apps unless `--create-apps` is passed. It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase, dSYM on Profile/Release and the Crashlytics upload phase. `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
+
+Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported. Always build with a flavor.
+
 ## Structure
 
 ```text
@@ -284,6 +310,9 @@ mobile-app-config/
     android-assets/       Command-style skill
     android-network-security/
     android-help/
+    flutter/              Flutter skill with flutter-app-config CLI and references
+    flutter-flavors/      Command-style skill
+    flutter-firebase/     Command-style skill
   scripts/
     validate_skill.py                   Skill and metadata validator
   tests/                                Pytest suite and Android fixtures
