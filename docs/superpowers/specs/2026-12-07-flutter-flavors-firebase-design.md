@@ -65,8 +65,8 @@ files, so they do not clash; a team that wants short names sets them in `flutter
   `flutterfire` is a setup-time tool; developers and CI build with Xcode and Gradle only.
 - Target: a Flutter project with the standard layout that a base project has: `android/app/build.gradle.kts`,
   `android/settings.gradle.kts`, `ios/Runner.xcodeproj` with `Debug`/`Release`/`Profile` and a `Runner`
-  scheme, and `ios/Podfile` (CocoaPods). The team base project (copied from `tsnAnh/flutter-agentic-starter`,
-  which already has a Podfile but uses Groovy) converts `android/` to `.kts` before using these commands;
+  scheme. `ios/Podfile` is optional: Flutter 3.44+ defaults to Swift Package Manager and has none. The team
+  base project (copied from `tsnAnh/flutter-agentic-starter`, which uses Groovy) converts `android/` to `.kts` before using these commands;
   that conversion is base-project work.
 - Must run on the CI image (ubuntu): `xcodeproj` works on Linux, Xcode is not needed for these edits.
 
@@ -147,10 +147,13 @@ iOS (Ruby):
   `--flavor`) does not build an app with an empty name.
 - Shared scheme `ios/Runner.xcodeproj/xcshareddata/xcschemes/<flavor>.xcscheme`: Run/Test use
   `Debug-<flavor>`, Profile uses `Profile-<flavor>`, Archive uses `Release-<flavor>`.
-- `ios/Podfile`: the `project 'Runner', {...}` map lists every new config as `:debug` (`Debug-*`) or
-  `:release` (`Profile-*`, `Release-*`). The Podfile is part of the expected layout: if it is missing,
-  preflight stops and says to generate it first (`flutter build ios --config-only`), so no config is left
-  out of the map. `validate-flavors` reports a map that misses a config.
+- `ios/Podfile`, when it exists: the `project 'Runner', {...}` map lists every new config as `:debug`
+  (`Debug-*`) or `:release` (`Profile-*`, `Release-*`). A Podfile without that map is refused before any
+  write. No Podfile (Swift Package Manager): nothing to map; the plugin never writes one. If Flutter writes a
+  Podfile later, its template map only has the three base configs: `validate-flavors` reports it and a
+  `flavors` rerun fills it.
+- iOS app extensions are not covered: they keep their own bundle id, and a project with extensions sets
+  their per-flavor ids itself.
 - iOS bundle ids differ per flavor so all three install side by side (unlike sora-note-app).
 
 Dart side: `<flavor>_configs.json.example` at the root (empty values, e.g. `BASE_URL`) and `.gitignore`
@@ -212,7 +215,7 @@ Then, once (Ruby):
 
 - Fixture: a trimmed Flutter project in the target layout committed under `tests/fixtures/flutter_basic_app/`
   (Android kts files, `ios/Runner.xcodeproj`, `ios/Podfile`, `Info.plist`). Record the Flutter version used.
-- Refusal test: missing `ios/Podfile`.
+- No-Podfile test: `flavors` and `validate-flavors` pass with `ios/Podfile` deleted, and no Podfile is created.
 - Run each command twice; the second run produces no diff (idempotency).
 - iOS tests need Ruby + `xcodeproj`: CI installs them; locally they skip with a reason if missing.
 - Firebase tests use a fake `flutterfire` and `firebase` on `PATH` that write known files; no network.

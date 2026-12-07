@@ -35,14 +35,6 @@ def test_rejects_groovy_android(tmp_path):
     assert "android/app/build.gradle" in result.stderr
 
 
-def test_rejects_missing_podfile(tmp_path):
-    project = copy_flutter_fixture(tmp_path)
-    (project / "ios" / "Podfile").unlink()
-    result = run_flutter_cli(project, "init")
-    assert result.returncode == 2
-    assert "flutter build ios --config-only" in result.stderr
-
-
 def test_rejects_bad_flavor_name(tmp_path):
     project = copy_flutter_fixture(tmp_path)
     (project / "flutter-app-config.json").write_text(json.dumps({"flavors": {"qa-1": {}}}))

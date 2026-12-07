@@ -142,8 +142,6 @@ def preflight_layout(root: Path, config: dict[str, Any]) -> None:
     for rel in required:
         if not (root / rel).exists():
             raise ConfigError(f"{rel} not found; expected a Flutter project root with android/ and ios/")
-    if not (root / "ios" / "Podfile").exists():
-        raise ConfigError("ios/Podfile not found. Generate it first: flutter build ios --config-only")
     for name in config["flavors"]:
         if not FLAVOR_NAME.match(name):
             raise ConfigError(f"Invalid flavor name {name!r}: must match {FLAVOR_NAME.pattern}")

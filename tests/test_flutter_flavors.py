@@ -58,6 +58,17 @@ def test_validate_flavors(tmp_path):
     assert "Debug-staging" in result.stderr
 
 
+def test_flavors_without_podfile(tmp_path):
+    """Swift Package Manager projects (Flutter 3.44+ default) have no Podfile; none is created."""
+    project = copy_flutter_fixture(tmp_path)
+    (project / "ios/Podfile").unlink()
+    result = run_flutter_cli(project, "flavors")
+    assert result.returncode == 0, result.stderr
+    assert not (project / "ios/Podfile").exists()
+    assert "Release-staging" in configs(project)
+    assert run_flutter_cli(project, "validate-flavors").returncode == 0
+
+
 def test_malformed_podfile_writes_nothing(tmp_path):
     project = copy_flutter_fixture(tmp_path)
     podfile = project / "ios/Podfile"

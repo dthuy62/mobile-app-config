@@ -9,7 +9,7 @@ Configure flavors from the Flutter project root. Missing config is inferred, and
 
 Use the bundled CLI at `../flutter/scripts/flutter-app-config`, resolved relative to this `SKILL.md`. Run it with cwd set to the Flutter project root.
 
-Prerequisites: Python 3.9+, Ruby with the `xcodeproj` gem (`gem install xcodeproj`). The project needs `android/app/build.gradle.kts`, `android/settings.gradle.kts`, `ios/Runner.xcodeproj` and `ios/Podfile` (if missing: `flutter build ios --config-only`). Groovy Gradle projects are refused.
+Prerequisites: Python 3.9+, Ruby with the `xcodeproj` gem (`gem install xcodeproj`). The project needs `android/app/build.gradle.kts`, `android/settings.gradle.kts`, `ios/Runner.xcodeproj`. `ios/Podfile` is optional: Swift Package Manager projects (Flutter 3.44+ default) have none. When a Podfile exists, `flavors` adds every flavor config to its `project 'Runner'` map; if Flutter writes a Podfile later, rerun `flavors`. Groovy Gradle projects are refused.
 
 ```bash
 flutter-app-config flavors
@@ -18,7 +18,7 @@ flutter-app-config flavors
 This creates `development`, `staging` and `production`:
 
 - Android: productFlavors, per-flavor `app_name`, manifest label `@string/app_name`.
-- iOS: 9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map.
+- iOS: 9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map when a Podfile exists. iOS app extensions keep their own bundle id; a project with extensions sets their per-flavor ids itself.
 - `<flavor>_configs.json.example` files and a `*_configs.json` entry in `.gitignore`.
 
 Then validate:

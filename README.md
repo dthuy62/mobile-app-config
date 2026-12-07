@@ -275,7 +275,7 @@ Default behavior:
 
 ## Flutter flavors and Firebase
 
-Run from the Flutter project root. Expected layout: `android/app/build.gradle.kts`, `android/settings.gradle.kts`, `ios/Runner.xcodeproj` and `ios/Podfile` (if missing: `flutter build ios --config-only`). Groovy Gradle projects are refused.
+Run from the Flutter project root. Expected layout: `android/app/build.gradle.kts`, `android/settings.gradle.kts`, `ios/Runner.xcodeproj`. `ios/Podfile` is optional: Swift Package Manager projects (Flutter 3.44+ default) have none. When a Podfile exists, `flavors` adds every flavor config to its `project 'Runner'` map; if Flutter writes a Podfile later, rerun `flavors`. Groovy Gradle projects are refused.
 
 ```bash
 python3 /path/to/mobile-app-config/skills/flutter/scripts/flutter-app-config flavors
