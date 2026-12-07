@@ -33,4 +33,13 @@ One `appName` per flavor drives both platforms (Android `app_name`, iOS `APP_DIS
 
 Plain `Debug`/`Release` builds (no `--flavor`) keep a display name through `APP_DISPLAY_NAME` in `ios/Flutter/Debug.xcconfig` and `Release.xcconfig`, but once Firebase is configured the plist copy phase fails them with "build with --flavor". Always build with a flavor.
 
+## Per-flavor icons
+
+```bash
+flutter-app-config icons --flavor development=icons/dev.png --flavor staging=icons/stg.png
+flutter-app-config validate-icons
+```
+
+`icons --flavor NAME=PATH` gives a flavor its own launcher icon from a square PNG of at least 1024x1024 (needs Pillow: `python3 -m pip install "Pillow>=10"`). Android gets `src/<flavor>/res/mipmap-*/ic_launcher.png`, plus an adaptive icon when `src/main` has one (keep important content in the centre two thirds, the mask crops the edges). iOS gets `Assets.xcassets/AppIcon-<flavor>.appiconset` (alpha removed) and `ASSETCATALOG_COMPILER_APPICON_NAME` in the flavor xcconfigs. Flavors without an image keep the current icon. Paths are saved under `icons` in `flutter-app-config.json`, so a bare `icons` rerun regenerates them; `validate-icons` checks the files and settings.
+
 Prefer the script over manual edits. Re-run once after changes to confirm idempotency when requested.

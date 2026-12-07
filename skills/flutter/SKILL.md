@@ -24,6 +24,7 @@ Commands infer defaults in memory when `flutter-app-config.json` is missing. `in
 - Ruby with the `xcodeproj` gem: `gem install xcodeproj`.
 - Firebase CLI, logged in: `firebase login`.
 - `flutterfire` CLI: `dart pub global activate flutterfire_cli`.
+- Pillow, for `icons` and `splash` only: `python3 -m pip install "Pillow>=10"`.
 
 ## Expected project layout
 
@@ -44,6 +45,8 @@ Commands infer defaults in memory when `flutter-app-config.json` is missing. `in
 - `flutter-app-config validate-flavors`: validate the flavor setup on both platforms.
 - `flutter-app-config firebase`: run flutterfire per flavor and wire Gradle and Xcode for Firebase.
 - `flutter-app-config validate-firebase`: validate Firebase options files, Gradle plugin and Xcode phases.
+- `flutter-app-config icons --flavor NAME=PATH`: per-flavor launcher icons on Android and iOS (Pillow).
+- `flutter-app-config validate-icons`: validate the icon files and iOS icon settings.
 
 ## Known limitation
 

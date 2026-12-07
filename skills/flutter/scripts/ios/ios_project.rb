@@ -319,9 +319,44 @@ def validate_firebase(payload)
   { "changed" => false, "errors" => run.issues, "data" => {} }
 end
 
+APPICON = "ASSETCATALOG_COMPILER_APPICON_NAME".freeze
+
+# Each listed flavor's xcconfigs pick AppIcon-<flavor>; a target-level setting would override them.
+def configure_icons(run, payload)
+  project = Xcodeproj::Project.open(payload["project"])
+  ios_dir = File.dirname(payload["project"])
+  before = run.issues.size
+  runner_target(project).build_configurations.each do |config|
+    next unless payload["flavors"].include?(config.name.split("-", 2)[1]) && config.build_settings.key?(APPICON)
+
+    run.issue("#{RUNNER} #{config.name} sets #{APPICON}; the xcconfig must decide it") do
+      config.build_settings.delete(APPICON)
+    end
+  end
+  project.save if run.fix && run.issues.size > before
+  payload["flavors"].product(BASES).each do |flavor, base|
+    rel = "Flutter/#{base}-#{flavor}.xcconfig"
+    path = File.join(ios_dir, rel)
+    write_file(run, path, set_xcconfig_keys(File.read(path), APPICON => "AppIcon-#{flavor}"), "ios/#{rel} #{APPICON}")
+  end
+end
+
+def icons(payload)
+  run = Run.new(true)
+  configure_icons(run, payload)
+  { "changed" => run.issues.any?, "errors" => [], "data" => {} }
+end
+
+def validate_icons(payload)
+  run = Run.new(false)
+  configure_icons(run, payload)
+  { "changed" => false, "errors" => run.issues, "data" => {} }
+end
+
 COMMANDS = {
   "info" => :info, "flavors" => :flavors, "validate-flavors" => :validate_flavors,
-  "firebase" => :firebase, "validate-firebase" => :validate_firebase
+  "firebase" => :firebase, "validate-firebase" => :validate_firebase,
+  "icons" => :icons, "validate-icons" => :validate_icons
 }.freeze
 
 command, payload_path = ARGV

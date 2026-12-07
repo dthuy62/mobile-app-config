@@ -292,6 +292,13 @@ flutter-app-config validate-firebase
 
 `firebase` needs one Firebase project per flavor. It stops and lists missing apps unless `--create-apps` is passed (that run only; it is not saved). It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire. Rerun `firebase` after adding an app extension or after `pod install` adds build phases: the Crashlytics phase must stay last, or Release builds can fail with "Cycle inside Runner" (`validate-firebase` reports it). `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
 
+```bash
+flutter-app-config icons --flavor development=icons/dev.png --flavor staging=icons/stg.png
+flutter-app-config validate-icons
+```
+
+`icons --flavor NAME=PATH` gives a flavor its own launcher icon from a square PNG of at least 1024x1024 (needs Pillow: `python3 -m pip install "Pillow>=10"`). Android gets `src/<flavor>/res/mipmap-*/ic_launcher.png`, plus an adaptive icon when `src/main` has one (keep important content in the centre two thirds, the mask crops the edges). iOS gets `Assets.xcassets/AppIcon-<flavor>.appiconset` (alpha removed) and `ASSETCATALOG_COMPILER_APPICON_NAME` in the flavor xcconfigs. Flavors without an image keep the current icon. Paths are saved under `icons` in `flutter-app-config.json`, so a bare `icons` rerun regenerates them; `validate-icons` checks the files and settings.
+
 Known limitation: after `flavors`, building the plain `Debug`/`Release` configurations (no `--flavor`) is not supported. Always build with a flavor.
 
 ## Structure

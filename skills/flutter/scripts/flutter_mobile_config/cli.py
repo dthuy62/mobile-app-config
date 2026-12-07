@@ -8,6 +8,7 @@ from .android import android_packages
 from .config import ConfigError, config_path, load_or_infer, load_or_init, persist_app_name, preflight_layout, write_config
 from .firebase import apply_firebase_args, configure_firebase, validate_firebase, validate_firebase_config
 from .flavors import configure_flavors, validate_flavors
+from .icons import apply_icon_args, configure_icons, validate_icons
 from .ios import ios_bundle_ids
 
 
@@ -35,6 +36,14 @@ def main(argv: list[str] | None = None) -> int:
             return report_errors(validate_flavors(root, config, bundle_ids), "flavors valid")
         if args.command == "firebase":
             return run_firebase_command(root, config, args, packages, bundle_ids)
+        if args.command == "icons":
+            changed = apply_icon_args(config, args.flavor)
+            print("\n".join(configure_icons(root, config, bundle_ids)))
+            if changed:  # only after success, so a failed run writes nothing
+                write_config(config_path(root), config)
+            return 0
+        if args.command == "validate-icons":
+            return report_errors(validate_icons(root, config), "icons valid")
         if args.command == "validate-firebase":
             if not config["firebase"].get("enabled"):
                 raise ConfigError("Firebase is not enabled; run firebase first")
@@ -73,6 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     firebase.add_argument("--flavor", action="append", metavar="NAME=PROJECT")
     firebase.add_argument("--create-apps", action="store_true")
     firebase.add_argument("--google-sign-in", action="store_true")
+    icons = sub.add_parser("icons")
+    icons.add_argument("--flavor", action="append", metavar="NAME=PATH", help="square PNG, at least 1024x1024")
+    sub.add_parser("validate-icons")
     return parser
 
 
