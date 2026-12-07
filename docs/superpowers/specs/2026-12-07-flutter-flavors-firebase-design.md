@@ -182,8 +182,9 @@ Then, once (Ruby):
 - A "Copy GoogleService-Info.plist" run-script phase that picks the plist from the `CONFIGURATION` suffix
   and copies it into the built app bundle (`${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/`), never into a
   source file. Fails the build if the plist is missing.
-- No dSYM setting: the Flutter template already sets `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on
-  Profile/Release, and flavor configs copy their base config's settings.
+- No dSYM setting: the Flutter template sets `DEBUG_INFORMATION_FORMAT = dwarf-with-dsym` on the
+  project-level Profile/Release configs (the `Runner` target does not override it), and `flavors` copies
+  each base config's settings into `Profile-*`/`Release-*`. `validate-firebase` does not check it.
 - Remove every build phase `flutterfire` added that calls `flutterfire` at build time: the
   "FlutterFire: "flutterfire bundle-service-file"" phase (the copy phase above replaces it) and the
   "FlutterFire: "flutterfire upload-crashlytics-symbols"" phase.
