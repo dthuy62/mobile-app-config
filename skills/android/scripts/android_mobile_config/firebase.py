@@ -7,19 +7,32 @@ from pathlib import Path
 from typing import Any
 
 from .config import ConfigError
-from .gradle_kts import ensure_google_services_gradle, package_names, validate_google_services_gradle
+from .gradle_kts import (
+    MISSING_STRATEGY_BLOCK,
+    check_google_services_version,
+    ensure_google_services_gradle,
+    ensure_missing_strategy,
+    package_names,
+    validate_google_services_gradle,
+)
 
 
 def configure_firebase(root: Path, config: dict[str, Any]) -> str:
     firebase = config.get("firebase", {})
     if not firebase.get("enabled", False):
         return "firebase disabled; no changes made"
-    preflight_firebase()
+    per_flavor = firebase.get("mode", "single") == "per-flavor"
     targets = firebase_targets(root, config)
+    if per_flavor:
+        check_google_services_version([root / "build.gradle.kts", root / "settings.gradle.kts"])
+    preflight_firebase()
     configs = [download_target(target, bool(firebase.get("createApps", False))) for target in targets]
     write_google_services(root, config, configs)
     ensure_google_services_gradle(root, config)
-    return "firebase configured"
+    if per_flavor:
+        ensure_missing_strategy(root / config["module"] / "build.gradle.kts")
+    lines = [f"firebase: skipped {flavor} (no Firebase project)" for flavor in skipped_flavors(config)]
+    return "\n".join(lines + ["firebase configured: " + ", ".join(t["flavor"] for t in targets)])
 
 
 def validate_firebase(root: Path, config: dict[str, Any]) -> list[str]:
@@ -29,6 +42,9 @@ def validate_firebase(root: Path, config: dict[str, Any]) -> list[str]:
     errors = validate_google_services_gradle(root, config)
     targets = firebase_targets(root, config)
     mode = firebase.get("mode", "single")
+    app_gradle = root / config["module"] / "build.gradle.kts"
+    if mode == "per-flavor" and app_gradle.is_file() and MISSING_STRATEGY_BLOCK not in app_gradle.read_text():
+        errors.append(f"Missing googleServices missingGoogleServicesStrategy WARN block in {app_gradle}")
     if mode == "single":
         path = root / config["module"] / "google-services.json"
         data = read_google_services(path, errors)
@@ -73,11 +89,20 @@ def validate_firebase_config(config: dict[str, Any]) -> None:
         raise ConfigError("firebase.mode must be single or per-flavor")
     if mode == "single" and not firebase.get("project"):
         raise ConfigError("firebase.project is required for mode=single")
-    if mode == "per-flavor":
-        projects = firebase.get("flavors", {})
-        for flavor in config["flavors"]:
-            if not projects.get(flavor, {}).get("project"):
-                raise ConfigError(f"firebase.flavors.{flavor}.project is required for mode=per-flavor")
+    if mode == "per-flavor" and not configured_flavors(config):
+        raise ConfigError("No flavor has a Firebase project; pass --flavor NAME=PROJECT or set firebase.flavors")
+
+
+def configured_flavors(config: dict[str, Any]) -> list[str]:
+    """Flavors with a Firebase project (per-flavor mode); the others are skipped."""
+    projects = config.get("firebase", {}).get("flavors", {})
+    return [flavor for flavor in config["flavors"] if projects.get(flavor, {}).get("project")]
+
+
+def skipped_flavors(config: dict[str, Any]) -> list[str]:
+    if config.get("firebase", {}).get("mode", "single") != "per-flavor":
+        return []
+    return [flavor for flavor in config["flavors"] if flavor not in configured_flavors(config)]
 
 
 def preflight_firebase(rerun_command: str = "mobile-app-config firebase") -> None:
@@ -96,12 +121,8 @@ def firebase_targets(root: Path, config: dict[str, Any]) -> list[dict[str, str]]
         project = firebase["project"]
         return [{"flavor": flavor, "project": project, "package": package} for flavor, package in packages.items()]
     return [
-        {
-            "flavor": flavor,
-            "project": firebase["flavors"][flavor]["project"],
-            "package": package,
-        }
-        for flavor, package in packages.items()
+        {"flavor": flavor, "project": firebase["flavors"][flavor]["project"], "package": packages[flavor]}
+        for flavor in configured_flavors(config)
     ]
 
 

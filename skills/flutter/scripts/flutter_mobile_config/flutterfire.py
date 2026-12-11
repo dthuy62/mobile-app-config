@@ -18,28 +18,42 @@ APPLIED = re.compile(re.escape(GOOGLE_SERVICES_PLUGIN) + r"(?![^\n]*apply\s+fals
 
 
 def flutterfire_runs(
-    config: dict[str, Any], flavors: list[str], packages: dict[str, str], bundle_ids: dict[str, str]
+    config: dict[str, Any],
+    flavors: list[str],
+    packages: dict[str, str],
+    bundle_ids: dict[str, str],
+    platforms: tuple[str, ...] = ("android", "ios"),
 ) -> list[list[str]]:
     options_dir = config["firebase"]["optionsDir"]
     runs = []
     for flavor in flavors:
+        common = [
+            "configure",
+            "--yes",
+            f"--project={config['firebase']['flavors'][flavor]['project']}",
+            f"--out={options_dir}/firebase_options_{flavor}.dart",
+        ]
+        android = [
+            f"--android-package-name={packages.get(flavor, '')}",
+            f"--android-out=android/app/src/{flavor}/google-services.json",
+        ]
+        if "ios" not in platforms:
+            runs.append(common + ["--platforms=android", *android])
+            continue
         # --ios-build-config takes one value in flutterfire 1.3.2 and 1.5.0, so each build config needs its own run.
-        # Debug (android+ios) goes last so its --out Dart file covers both platforms.
+        # Debug goes last so its --out Dart file covers every requested platform.
+        has_android = "android" in platforms
         for build in sorted(BASES, key="Debug".__eq__):
-            platforms = "android,ios" if build == "Debug" else "ios"
             runs.append(
-                [
-                    "configure",
-                    "--yes",
-                    f"--project={config['firebase']['flavors'][flavor]['project']}",
-                    f"--out={options_dir}/firebase_options_{flavor}.dart",
-                    f"--platforms={platforms}",
+                common
+                + [
+                    f"--platforms={'android,ios' if build == 'Debug' and has_android else 'ios'}",
                     f"--ios-build-config={build}-{flavor}",
-                    f"--android-package-name={packages[flavor]}",
-                    f"--ios-bundle-id={bundle_ids[flavor]}",
-                    f"--android-out=android/app/src/{flavor}/google-services.json",
-                    f"--ios-out=ios/flavors/{flavor}/GoogleService-Info.plist",
                 ]
+                + (android[:1] if has_android else [])
+                + [f"--ios-bundle-id={bundle_ids[flavor]}"]
+                + (android[1:] if has_android else [])
+                + [f"--ios-out=ios/flavors/{flavor}/GoogleService-Info.plist"]
             )
     return runs
 

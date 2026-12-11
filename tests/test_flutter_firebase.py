@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from .flutter_helpers import add_crashlytics, copy_flutter_fixture, flutter_firebase_env, git_snapshot, run_flutter_cli
+from .helpers import changed_files, snapshot
 
 if subprocess.run(["ruby", "-e", 'require "xcodeproj"'], capture_output=True, check=False).returncode != 0:
     pytest.skip("Ruby with the xcodeproj gem is required for iOS tests", allow_module_level=True)
@@ -35,13 +36,14 @@ def flavored_project(tmp_path):
 
 def test_missing_app_without_create_apps_stops_before_flutterfire(tmp_path):
     project = flavored_project(tmp_path)
+    before = git_snapshot(project)
     env = flutter_firebase_env(tmp_path, missing=[("dev-p", "ios", "com.example.flutterBasicApp.dev")])
     result = run_flutter_cli(project, "firebase", *FLAVORS, env=env)
     assert result.returncode == 2
     assert "com.example.flutterBasicApp.dev" in result.stderr
     assert "--create-apps" in result.stderr
     assert not (tmp_path / "flutterfire.log").exists()
-    assert json.loads((project / "flutter-app-config.json").read_text())["firebase"]["enabled"] is True
+    assert git_snapshot(project) == before  # a failed run writes nothing, not even the config
 
 
 def test_shared_project_with_all_apps_present(tmp_path, monkeypatch):
@@ -88,8 +90,9 @@ def test_apply_args_and_validate():
     ns = SimpleNamespace(flavor=["a=pa"], create_apps=True, google_sign_in=False)
     assert apply_firebase_args(config, ns) is True
     assert config["firebase"]["enabled"] and "createApps" not in config["firebase"]
-    with pytest.raises(ConfigError, match="firebase.flavors.b.project"):
-        validate_firebase_config(config)
+    assert validate_firebase_config(config) == ["a"]  # b has no project: skipped, not an error
+    with pytest.raises(ConfigError, match="No flavor has a Firebase project"):
+        validate_firebase_config({"flavors": {"a": {}}, "firebase": {"flavors": {"a": {"project": ""}}}})
     with pytest.raises(ConfigError, match="unknown flavor"):
         apply_firebase_args(config, SimpleNamespace(flavor=["zz=p"], create_apps=False, google_sign_in=False))
     assert apply_firebase_args(config, SimpleNamespace(flavor=None, create_apps=False, google_sign_in=False)) is False
@@ -143,7 +146,7 @@ def test_flutterfire_runs_per_flavor_and_build_config(tmp_path):
     ios = json.loads((project / "firebase.json").read_text())["flutter"]["platforms"]["ios"]["buildConfigurations"]
     assert sorted(ios) == sorted(f"{b}-{f}" for f in projects for b in ("Debug", "Profile", "Release"))
     assert all(entry["uploadDebugSymbols"] is True for entry in ios.values())
-    assert 'id("com.google.gms.google-services") version "4.5.0" apply false' in (
+    assert 'id("com.google.gms.google-services") version "4.6.0" apply false' in (
         project / "android/build.gradle.kts"
     ).read_text()
 
@@ -160,7 +163,7 @@ def test_flutterfire_timeout_is_a_config_error(tmp_path):
 def test_plugin_already_in_settings_is_not_declared_again(tmp_path):
     project = flavored_project(tmp_path)
     settings = project / "android/settings.gradle.kts"
-    settings.write_text(settings.read_text() + '\nplugins { id("com.google.gms.google-services") version "4.5.0" }\n')
+    settings.write_text(settings.read_text() + '\nplugins { id("com.google.gms.google-services") version "4.6.0" }\n')
     root_gradle = project / "android/build.gradle.kts"
     before = root_gradle.read_text()
     result = run_flutter_cli(project, "firebase", *FLAVORS, env=flutter_firebase_env(tmp_path))
@@ -190,7 +193,7 @@ PLUGIN = 'id("com.google.gms.google-services")'
 def test_settings_declaration_with_apply_false_still_gets_applied_in_app(tmp_path):
     project = flavored_project(tmp_path)
     settings = project / "android/settings.gradle.kts"
-    settings.write_text(settings.read_text() + f'\nplugins {{ {PLUGIN} version "4.5.0" apply false }}\n')
+    settings.write_text(settings.read_text() + f'\nplugins {{ {PLUGIN} version "4.6.0" apply false }}\n')
     root_gradle = project / "android/build.gradle.kts"
     before = root_gradle.read_text()
     env = flutter_firebase_env(tmp_path)
@@ -207,10 +210,10 @@ def test_commented_out_plugin_lines_count_as_absent(tmp_path):
     project = flavored_project(tmp_path)
     root_gradle = project / "android/build.gradle.kts"
     app = project / "android/app/build.gradle.kts"
-    root_gradle.write_text(f"// {PLUGIN} version \"4.5.0\" apply false\n" + root_gradle.read_text())
+    root_gradle.write_text(f"// {PLUGIN} version \"4.6.0\" apply false\n" + root_gradle.read_text())
     app.write_text(f"/* {PLUGIN} */\n" + app.read_text())
     assert run_flutter_cli(project, "firebase", *FLAVORS, env=flutter_firebase_env(tmp_path)).returncode == 0
-    assert f'  {PLUGIN} version "4.5.0" apply false' in root_gradle.read_text()
+    assert f'  {PLUGIN} version "4.6.0" apply false' in root_gradle.read_text()
     assert f"\n  {PLUGIN}\n" in app.read_text()
 
 
@@ -356,3 +359,69 @@ def test_deleted_output_reruns_that_flavor(tmp_path):
     result = run_flutter_cli(project, "firebase", *FLAVORS, env=flutter_firebase_env_again(tmp_path))
     assert result.returncode == 0, result.stderr
     assert flutterfire_calls(tmp_path) == 12
+
+
+def test_only_flavors_with_a_project_are_configured(tmp_path):
+    project = flavored_project(tmp_path)
+    env = flutter_firebase_env(tmp_path)
+    before = snapshot(project)
+    result = run_flutter_cli(project, "firebase", "--flavor", "development=dev-p", env=env)
+    assert result.returncode == 0, result.stderr
+    assert "firebase: skipped staging (no Firebase project)" in result.stdout
+    assert "firebase: skipped production (no Firebase project)" in result.stdout
+    changed = changed_files(before, snapshot(project))
+    assert {
+        "lib/firebase_options_development.dart",
+        "android/app/src/development/google-services.json",
+        "ios/flavors/development/GoogleService-Info.plist",
+    } <= changed
+    assert not any("staging" in path or "production" in path for path in changed)
+    runs = [json.loads(line) for line in (tmp_path / "flutterfire.log").read_text().splitlines()]
+    assert runs and all("--project=dev-p" in run for run in runs)
+    app = (project / "android/app/build.gradle.kts").read_text()
+    assert app.count("missingGoogleServicesStrategy") == 1 and "MissingGoogleServicesStrategy.WARN" in app
+
+    once = snapshot(project)
+    again = run_flutter_cli(project, "firebase", env=env)
+    assert again.returncode == 0, again.stderr
+    assert snapshot(project) == once
+    assert run_flutter_cli(project, "validate-firebase").returncode == 0
+
+
+def test_platform_android_leaves_ios_alone(tmp_path):
+    project = flavored_project(tmp_path)
+    env = flutter_firebase_env(tmp_path)
+    ios_before = {p: b for p, b in snapshot(project).items() if p.startswith("ios/")}
+    result = run_flutter_cli(project, "firebase", "--platform", "android", *FLAVORS, env=env)
+    assert result.returncode == 0, result.stderr
+    assert {p: b for p, b in snapshot(project).items() if p.startswith("ios/")} == ios_before
+    firebase_calls = (tmp_path / "firebase.log").read_text()
+    assert "IOS" not in firebase_calls and "ANDROID" in firebase_calls
+    for run in (json.loads(line) for line in (tmp_path / "flutterfire.log").read_text().splitlines()):
+        assert "--platforms=android" in run and not any(arg.startswith("--ios") for arg in run)
+    assert (project / "android/app/src/staging/google-services.json").exists()
+    assert run_flutter_cli(project, "validate-firebase", "--platform", "android").returncode == 0
+    assert {p: b for p, b in snapshot(project).items() if p.startswith("ios/")} == ios_before
+    assert run_flutter_cli(project, "validate-firebase").returncode == 1  # iOS was never configured
+
+
+def test_platform_android_works_without_an_ios_folder(tmp_path):
+    project = flavored_project(tmp_path)
+    import shutil
+
+    shutil.rmtree(project / "ios")
+    env = flutter_firebase_env(tmp_path)
+    result = run_flutter_cli(project, "firebase", "--platform", "android", *FLAVORS, env=env)
+    assert result.returncode == 0, result.stderr
+    assert not (project / "ios").exists()
+
+
+def test_flutterfire_declaring_an_old_plugin_is_reported(tmp_path):
+    project = flavored_project(tmp_path)
+    settings = project / "android/settings.gradle.kts"
+    settings.write_text(settings.read_text() + '\nplugins { id("com.google.gms.google-services") version "4.3.15" apply false }\n')
+    before = snapshot(project)
+    result = run_flutter_cli(project, "firebase", *FLAVORS, env=flutter_firebase_env(tmp_path))
+    assert result.returncode == 2
+    assert "4.4.0 or later" in result.stderr
+    assert snapshot(project) == before

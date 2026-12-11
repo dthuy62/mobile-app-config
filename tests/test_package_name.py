@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from .helpers import copy_fixture, read_config, run_cli
+from .helpers import changed_files, copy_fixture, read_config, run_cli, snapshot
 
 
 def test_package_name_updates_gradle_and_sources(tmp_path) -> None:
@@ -18,7 +18,7 @@ def test_package_name_updates_gradle_and_sources(tmp_path) -> None:
     )
     java.write_text("package com.example.noflavors;\n\nimport com.example.noflavors.MainActivity;\n")
 
-    result = run_cli(project, "package-name", "--application-id", "com.aistudio.taskarena.kymzap")
+    result = run_cli(project, "package-name", "--application-id", "com.aistudio.taskarena.kymzap", "--move-sources")
 
     assert result.returncode == 0, result.stderr
     gradle = (project / "app" / "build.gradle.kts").read_text()
@@ -180,7 +180,7 @@ def test_package_name_updates_divergent_identities(tmp_path) -> None:
     activity.write_text("package com.example.ui\n\nimport com.example.data.User\n")
     user.write_text("package com.example.data\n")
 
-    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
 
     assert result.returncode == 0, result.stderr
     assert 'namespace = "me.dthuy.careerops"' in gradle.read_text()
@@ -193,10 +193,10 @@ def test_package_name_updates_divergent_identities(tmp_path) -> None:
     assert "import me.dthuy.careerops.data.User" in moved_activity.read_text()
     assert "package me.dthuy.careerops.data" in moved_user.read_text()
     assert not (project / "android-app-config.json").exists()
-    assert run_cli(project, "validate-package-name").returncode == 0
+    assert run_cli(project, "validate-package-name", "--move-sources").returncode == 0
 
     before = (gradle.read_text(), moved_activity.read_text(), moved_user.read_text())
-    second = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    second = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
 
     assert second.returncode == 0, second.stderr
     assert (gradle.read_text(), moved_activity.read_text(), moved_user.read_text()) == before
@@ -204,45 +204,73 @@ def test_package_name_updates_divergent_identities(tmp_path) -> None:
 
 def test_package_name_rewrites_inline_fully_qualified_source_refs(tmp_path) -> None:
     project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
-    source = project / "app" / "src" / "main" / "kotlin" / "com" / "example" / "UsesInlineRefs.kt"
+    source = project / "app" / "src" / "main" / "kotlin" / "com" / "example" / "noflavors" / "UsesInlineRefs.kt"
     source.parent.mkdir(parents=True)
     source.write_text(
-        "package com.example\n\n"
-        "val dare: List<com.example.domain.model.TaskDare> = emptyList()\n"
-        "val color = com.example.ui.theme.NeoGreen\n"
-        "val untouched: mycom.example.domain.Task? = null\n"
+        "package com.example.noflavors\n\n"
+        "val dare: List<com.example.noflavors.domain.model.TaskDare> = emptyList()\n"
+        "val color = com.example.noflavors.ui.theme.NeoGreen\n"
+        "val untouched: mycom.example.noflavors.domain.Task? = null\n"
     )
 
-    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
 
     assert result.returncode == 0, result.stderr
     moved = project / "app" / "src" / "main" / "kotlin" / "me" / "dthuy" / "careerops" / "UsesInlineRefs.kt"
     text = moved.read_text()
     assert "List<me.dthuy.careerops.domain.model.TaskDare>" in text
     assert "me.dthuy.careerops.ui.theme.NeoGreen" in text
-    assert "mycom.example.domain.Task" in text
-    assert run_cli(project, "validate-package-name").returncode == 0
+    assert "mycom.example.noflavors.domain.Task" in text
+    assert run_cli(project, "validate-package-name", "--move-sources").returncode == 0
 
 
-def test_package_name_rejects_ambiguous_source_packages_before_writes(tmp_path) -> None:
+def flutter_like_android_project(tmp_path):
+    """An Android module as Flutter leaves it after one build: the plugin registrant sits outside the namespace."""
     project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
-    init = run_cli(project, "init")
-    assert init.returncode == 0, init.stderr
-    first = project / "app" / "src" / "main" / "kotlin" / "com" / "foo" / "One.kt"
-    second = project / "app" / "src" / "main" / "kotlin" / "org" / "bar" / "Two.kt"
-    first.parent.mkdir(parents=True)
-    second.parent.mkdir(parents=True)
-    first.write_text("package com.foo\n")
-    second.write_text("package org.bar\n")
-    gradle = project / "app" / "build.gradle.kts"
-    config = project / "android-app-config.json"
-    before = (gradle.read_text(), first.read_text(), second.read_text(), config.read_text() if config.exists() else None)
+    main = project / "app" / "src" / "main"
+    activity = main / "kotlin" / "com" / "example" / "noflavors" / "MainActivity.kt"
+    registrant = main / "java" / "io" / "flutter" / "plugins" / "GeneratedPluginRegistrant.java"
+    unrelated = main / "kotlin" / "org" / "vendor" / "Helper.kt"
+    for path, text in (
+        (activity, "package com.example.noflavors\n\nclass MainActivity\n"),
+        (registrant, "package io.flutter.plugins;\n\n// Generated file. Do not edit.\npublic final class GeneratedPluginRegistrant {}\n"),
+        (unrelated, "package org.vendor\n\nval ref = com.example.noflavors.MainActivity::class\n"),
+    ):
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+    return project, registrant, unrelated
+
+
+def test_package_name_changes_only_application_id_by_default(tmp_path) -> None:
+    project, registrant, unrelated = flutter_like_android_project(tmp_path)
+    before = snapshot(project)
 
     result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
 
-    assert result.returncode == 2
-    assert "Cannot infer source package" in result.stderr
-    assert (gradle.read_text(), first.read_text(), second.read_text(), config.read_text() if config.exists() else None) == before
+    assert result.returncode == 0, result.stderr
+    assert changed_files(before, snapshot(project)) == {"app/build.gradle.kts"}
+    gradle = (project / "app" / "build.gradle.kts").read_text()
+    assert 'applicationId = "me.dthuy.careerops"' in gradle
+    assert 'namespace = "com.example.noflavors"' in gradle
+    assert run_cli(project, "validate-package-name").returncode == 0
+
+
+def test_package_name_move_sources_leaves_files_outside_the_namespace_alone(tmp_path) -> None:
+    project, registrant, unrelated = flutter_like_android_project(tmp_path)
+    outside_before = (registrant.read_bytes(), unrelated.read_bytes())
+
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
+
+    assert result.returncode == 0, result.stderr
+    assert (registrant.read_bytes(), unrelated.read_bytes()) == outside_before
+    moved = project / "app" / "src" / "main" / "kotlin" / "me" / "dthuy" / "careerops" / "MainActivity.kt"
+    assert moved.read_text() == "package me.dthuy.careerops\n\nclass MainActivity\n"
+    assert not (project / "app" / "src" / "main" / "kotlin" / "com").exists()
+    assert run_cli(project, "validate-package-name", "--move-sources").returncode == 0
+    once = snapshot(project)
+    again = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
+    assert again.returncode == 0, again.stderr
+    assert snapshot(project) == once
 
 
 def test_package_name_preflights_gradle_update_before_source_writes(tmp_path) -> None:
@@ -264,36 +292,32 @@ defaultConfig {
     source.write_text("package com.example.noflavors\n")
     before = (gradle.read_text(), source.read_text())
 
-    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
 
     assert result.returncode == 2
-    assert "Cannot find android block" in result.stderr
+    assert "has none" in result.stderr and "namespace" in result.stderr
     assert source.exists()
     assert (gradle.read_text(), source.read_text()) == before
 
 
-def test_package_name_uses_common_source_root_when_namespace_does_not_match(tmp_path) -> None:
+def test_package_name_move_sources_does_not_guess_when_the_namespace_dir_is_missing(tmp_path) -> None:
     project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
     gradle = project / "app" / "build.gradle.kts"
     gradle.write_text(gradle.read_text().replace('namespace = "com.example.noflavors"', 'namespace = "org.placeholder"'))
     activity = project / "app" / "src" / "main" / "kotlin" / "com" / "example" / "ui" / "MainActivity.kt"
-    user = project / "app" / "src" / "main" / "kotlin" / "com" / "example" / "data" / "User.kt"
     activity.parent.mkdir(parents=True)
-    user.parent.mkdir(parents=True)
-    activity.write_text("package com.example.ui\n\nimport com.example.data.User\n")
-    user.write_text("package com.example.data\n")
+    activity.write_text("package com.example.ui\n")
 
-    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
 
     assert result.returncode == 0, result.stderr
-    moved_activity = project / "app" / "src" / "main" / "kotlin" / "me" / "dthuy" / "careerops" / "ui" / "MainActivity.kt"
-    assert moved_activity.exists()
-    assert "package me.dthuy.careerops.ui" in moved_activity.read_text()
+    assert 'namespace = "me.dthuy.careerops"' in gradle.read_text()
+    assert activity.read_text() == "package com.example.ui\n"
 
 
 def test_validate_package_name_reports_stale_identity_errors(tmp_path) -> None:
     project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
-    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops")
+    result = run_cli(project, "package-name", "--application-id", "me.dthuy.careerops", "--move-sources")
     assert result.returncode == 0, result.stderr
     assert run_cli(project, "init").returncode == 0
     config_file = project / "android-app-config.json"
@@ -310,7 +334,7 @@ def test_validate_package_name_reports_stale_identity_errors(tmp_path) -> None:
     stale.parent.mkdir(parents=True)
     stale.write_text("package com.example.stale\n")
 
-    validate = run_cli(project, "validate-package-name")
+    validate = run_cli(project, "validate-package-name", "--move-sources")
 
     assert validate.returncode == 1
     assert "applicationId does not match me.dthuy.careerops" in validate.stderr
@@ -383,7 +407,10 @@ def test_package_name_renames_room_schema_directories(tmp_path) -> None:
     other.parent.mkdir(parents=True)
     other.write_text("{}")
 
-    result = run_cli(project, "package-name", "--application-id", "com.acme.demo")
+    unmoved = run_cli(project, "package-name", "--application-id", "com.acme.demo")
+    assert unmoved.returncode == 0, unmoved.stderr
+    assert old_schema.exists()  # without --move-sources the Database class keeps its package
+    result = run_cli(project, "package-name", "--application-id", "com.acme.demo", "--move-sources")
 
     assert result.returncode == 0, result.stderr
     assert (project / "app" / "schemas" / "com.acme.demo.data.AppDb" / "1.json").read_text() == '{"version": 1}'
@@ -404,7 +431,7 @@ def test_package_name_schema_conflict_fails_before_writes(tmp_path) -> None:
     clash.write_text("{}")
     gradle_before = (project / "app" / "build.gradle.kts").read_text()
 
-    result = run_cli(project, "package-name", "--application-id", "com.acme.demo")
+    result = run_cli(project, "package-name", "--application-id", "com.acme.demo", "--move-sources")
 
     assert result.returncode != 0
     assert "schemas" in result.stderr

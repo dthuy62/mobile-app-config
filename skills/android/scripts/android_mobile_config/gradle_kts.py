@@ -9,7 +9,17 @@ from .config import ConfigError
 from .resources import write_flavor_app_names
 
 GOOGLE_SERVICES_PLUGIN = 'id("com.google.gms.google-services")'
-GOOGLE_SERVICES_ROOT_PLUGIN = f'{GOOGLE_SERVICES_PLUGIN} version "4.5.0" apply false'
+GOOGLE_SERVICES_ROOT_PLUGIN = f'{GOOGLE_SERVICES_PLUGIN} version "4.6.0" apply false'
+# Lets a flavor without google-services.json build, without Firebase; needs Google Services plugin 4.4.0+.
+MISSING_STRATEGY_BLOCK = """googleServices {
+    missingGoogleServicesStrategy =
+        com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
+}
+"""
+MISSING_STRATEGY_MIN_VERSION = (4, 4, 0)
+DECLARED_VERSION = re.compile(
+    r'id\s*\(?\s*["\']com\.google\.gms\.google-services["\']\s*\)?\s*version\s*\(?\s*["\'](\d+)\.(\d+)\.(\d+)["\']'
+)
 
 
 def configure_flavors(root: Path, config: dict[str, Any]) -> list[str]:
@@ -60,6 +70,28 @@ def ensure_google_services_gradle(root: Path, config: dict[str, Any]) -> None:
         raise ConfigError(f"Missing Kotlin Gradle file: {app_gradle}")
     root_gradle.write_text(ensure_plugin(root_gradle.read_text(), GOOGLE_SERVICES_ROOT_PLUGIN))
     app_gradle.write_text(ensure_plugin(app_gradle.read_text(), GOOGLE_SERVICES_PLUGIN))
+
+
+def check_google_services_version(paths: list[Path]) -> None:
+    """Stop before writing when a declared plugin version predates missingGoogleServicesStrategy."""
+    for path in paths:
+        for match in DECLARED_VERSION.finditer(path.read_text() if path.is_file() else ""):
+            version = tuple(int(part) for part in match.groups())
+            if version < MISSING_STRATEGY_MIN_VERSION:
+                raise ConfigError(
+                    f"{path} declares Google Services plugin {'.'.join(match.groups())}; flavors without a Firebase "
+                    "project need 4.4.0 or later (missingGoogleServicesStrategy). Raise it, for example to 4.6.0, "
+                    "then rerun"
+                )
+
+
+def ensure_missing_strategy(app_gradle: Path) -> bool:
+    """Append the WARN block once; True when the file changed."""
+    text = app_gradle.read_text()
+    if "missingGoogleServicesStrategy" in text:
+        return False
+    app_gradle.write_text(text.rstrip("\n") + "\n\n" + MISSING_STRATEGY_BLOCK)
+    return True
 
 
 def validate_google_services_gradle(root: Path, config: dict[str, Any]) -> list[str]:

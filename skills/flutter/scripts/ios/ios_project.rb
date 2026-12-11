@@ -11,10 +11,17 @@ COPY_SCRIPT = <<~'SH'.freeze
   case "$CONFIGURATION" in *-*) ;; *) echo "error: build with --flavor <name>"; exit 1 ;; esac
   FLAVOR="${CONFIGURATION##*-}"
   SRC="${SRCROOT}/flavors/${FLAVOR}/GoogleService-Info.plist"
-  [ -f "$SRC" ] || { echo "error: missing $SRC"; exit 1; }
+  # Like Android's missingGoogleServicesStrategy WARN: a flavor without a Firebase project builds without Firebase.
+  [ -f "$SRC" ] || { echo "warning: no $SRC; ${FLAVOR} builds without Firebase"; exit 0; }
   cp -f "$SRC" "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"
 SH
 CRASHLYTICS_PHASE = "Upload Crashlytics symbols".freeze
+# The scheme pre-action `flutter build` adds (swift_package_manager_integration_migration.dart); without it the
+# flavor schemes flip in git on every build, and an Xcode build may use a stale engine.
+PREPARE_TITLE = "Run Prepare Flutter Framework Script".freeze
+# Escaped as Flutter writes it, so the scheme matches byte for byte (REXML would escape a raw value again).
+PREPARE_SCRIPT_XML = "/bin/sh &quot;$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh&quot; prepare&#10;".freeze
+SCHEME_ACTIONS = %w[BuildAction TestAction LaunchAction ProfileAction AnalyzeAction ArchiveAction].freeze
 # Phases flutterfire adds that need flutterfire on every build machine; the copy phase and CRASHLYTICS_PHASE replace them.
 FLUTTERFIRE_BUILD_CALL = /flutterfire\s+(upload-crashlytics-symbols|bundle-service-file)\b/.freeze
 # Calls Crashlytics' own run script (CocoaPods, else the SPM checkout in DerivedData) with the plist the copy phase put in the app.
@@ -27,7 +34,9 @@ CRASHLYTICS_SCRIPT = <<~'SH'.freeze
     RUN="${DERIVED_DATA_PATH}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"
   fi
   [ -x "$RUN" ] || { echo "warning: Crashlytics run script not found; dSYM not uploaded"; exit 0; }
-  "$RUN" -gsp "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist" -p ios
+  PLIST="${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"
+  [ -f "$PLIST" ] || { echo "warning: no GoogleService-Info.plist in the app; dSYM not uploaded"; exit 0; }
+  "$RUN" -gsp "$PLIST" -p ios
 SH
 
 # Same inputs flutterfire sets (firebase_apple_writes.dart): they make Xcode run the phase after dsymutil.
@@ -122,7 +131,7 @@ def configure_flavors(run, payload)
   configure_xcconfigs(run, payload, ios_dir)
   configure_base_xcconfigs(run, payload, ios_dir)
   configure_info_plist(run, ios_dir)
-  configure_schemes(run, payload)
+  configure_schemes(run, payload, runner)
 end
 
 # Plain Debug/Release builds (no --flavor) keep a display name.
@@ -163,19 +172,52 @@ def configure_info_plist(run, ios_dir)
   run.issue("ios/Runner/Info.plist CFBundleDisplayName is not $(APP_DISPLAY_NAME)") { File.write(path, updated) }
 end
 
-def configure_schemes(run, payload)
+def configure_schemes(run, payload, runner)
   dir = File.join(payload["project"], "xcshareddata", "xcschemes")
   template = File.join(dir, "#{RUNNER}.xcscheme")
   payload["flavors"].each_key do |flavor|
+    path = File.join(dir, "#{flavor}.xcscheme")
     scheme = Xcodeproj::XCScheme.new(template)
     scheme.launch_action.build_configuration = "Debug-#{flavor}"
     scheme.test_action.build_configuration = "Debug-#{flavor}"
     scheme.analyze_action.build_configuration = "Debug-#{flavor}"
     scheme.profile_action.build_configuration = "Profile-#{flavor}"
     scheme.archive_action.build_configuration = "Release-#{flavor}"
-    write_file(run, File.join(dir, "#{flavor}.xcscheme"), scheme.to_s,
-               "ios/Runner.xcodeproj/xcshareddata/xcschemes/#{flavor}.xcscheme")
+    keep_scheme_actions(scheme, Xcodeproj::XCScheme.new(path)) if File.exist?(path)
+    ensure_prepare_action(scheme, runner)
+    write_file(run, path, scheme.to_s, "ios/Runner.xcodeproj/xcshareddata/xcschemes/#{flavor}.xcscheme")
   end
+end
+
+def prepend_element(parent, element)
+  first = parent.elements[1]
+  first ? parent.insert_before(first, element) : parent.add_element(element)
+  element
+end
+
+# An existing flavor scheme keeps its own pre- and post-actions, not the Runner scheme's.
+def keep_scheme_actions(scheme, existing)
+  SCHEME_ACTIONS.each do |name|
+    action = scheme.doc.root.elements[name] or next
+    %w[PostActions PreActions].each do |kind| # prepended in reverse, so PreActions ends up first
+      action.delete_element(kind)
+      source = existing.doc.root.elements["#{name}/#{kind}"]
+      prepend_element(action, source.remove) if source # moved, not cloned: a clone re-escapes &#10;
+    end
+  end
+end
+
+def ensure_prepare_action(scheme, runner)
+  build = scheme.doc.root.elements["BuildAction"] or raise "#{RUNNER}.xcscheme has no BuildAction"
+  pre = build.elements["PreActions"] || prepend_element(build, REXML::Element.new("PreActions"))
+  return if pre.get_elements("ExecutionAction/ActionContent").any? { |c| c.attributes["title"] == PREPARE_TITLE }
+
+  node = REXML::Document.new(%(<ActionContent title="#{PREPARE_TITLE}" scriptText="#{PREPARE_SCRIPT_XML}"/>)).root
+  content = Xcodeproj::XCScheme::ShellScriptActionContent.new(node)
+  content.buildable_reference = Xcodeproj::XCScheme::BuildableReference.new(runner)
+  action = Xcodeproj::XCScheme::ExecutionAction.new(nil, :shell_script)
+  action.action_content = content
+  prepend_element(pre, action.xml_element)
 end
 
 def flavors(payload)

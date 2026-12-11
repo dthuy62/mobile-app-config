@@ -18,7 +18,7 @@ flutter-app-config flavors
 This creates `development`, `staging` and `production`:
 
 - Android: productFlavors, per-flavor `app_name`, manifest label `@string/app_name`.
-- iOS: 9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map when a Podfile exists. iOS app extensions keep their own bundle id; a project with extensions sets their per-flavor ids itself.
+- iOS: 9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes with Flutter's "Run Prepare Flutter Framework Script" pre-action (an existing scheme keeps its own pre- and post-actions), Podfile map when a Podfile exists. iOS app extensions keep their own bundle id; a project with extensions sets their per-flavor ids itself.
 - `<flavor>_configs.json.example` files and a `*_configs.json` entry in `.gitignore`.
 
 Then validate:

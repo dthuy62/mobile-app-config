@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -128,3 +129,58 @@ def test_missing_base_xcconfig_is_a_config_error(tmp_path):
     result = run_flutter_cli(project, "flavors")
     assert result.returncode == 2
     assert "Release.xcconfig" in result.stderr
+
+
+SCHEMES = "ios/Runner.xcodeproj/xcshareddata/xcschemes"
+# The Runner scheme as `flutter build` rewrites it (scripts/refresh_flutter_fixtures.sh).
+MIGRATED = (Path(__file__).parent / "fixtures" / "flutter_migrated_Runner.xcscheme").read_text()
+PREPARE_TITLE = "Run Prepare Flutter Framework Script"
+
+
+def pre_actions(text):
+    return re.search(r"\n( *<PreActions>.*?</PreActions>\n)", text, re.DOTALL).group(1)
+
+
+def test_flavor_schemes_carry_flutters_prepare_pre_action(tmp_path):
+    project = copy_flutter_fixture(tmp_path)
+    assert run_flutter_cli(project, "flavors").returncode == 0
+    for flavor in ("development", "staging", "production"):
+        scheme = (project / SCHEMES / f"{flavor}.xcscheme").read_text()
+        # Byte for byte what Flutter writes, so its migration (which looks for the title) leaves the scheme alone.
+        assert pre_actions(scheme) == pre_actions(MIGRATED)
+    assert run_flutter_cli(project, "validate-flavors").returncode == 0
+
+
+def test_existing_scheme_keeps_its_pre_actions(tmp_path):
+    project = copy_flutter_fixture(tmp_path)
+    assert run_flutter_cli(project, "flavors").returncode == 0
+    staging = project / SCHEMES / "staging.xcscheme"
+    custom = (
+        '         <ExecutionAction\n'
+        '            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">\n'
+        '            <ActionContent\n'
+        '               title = "Team script"\n'
+        '               scriptText = "echo team&#10;">\n'
+        '            </ActionContent>\n'
+        '         </ExecutionAction>\n'
+    )
+    # A scheme Flutter migrated, plus a pre-action the team added in Xcode.
+    staging.write_text(MIGRATED.replace("      <PreActions>\n", "      <PreActions>\n" + custom, 1))
+    assert run_flutter_cli(project, "flavors").returncode == 0
+    text = staging.read_text()
+    assert 'title = "Team script"' in text and text.count(PREPARE_TITLE) == 1
+    assert 'buildConfiguration = "Release-staging"' in text
+    assert run_flutter_cli(project, "validate-flavors").returncode == 0
+    snapshot = git_snapshot(project)
+    assert run_flutter_cli(project, "flavors").returncode == 0
+    assert git_snapshot(project) == snapshot
+
+
+def test_prepare_pre_action_uses_the_runner_targets_identifier(tmp_path):
+    project = copy_flutter_fixture(tmp_path)
+    for rel in ("ios/Runner.xcodeproj/project.pbxproj", f"{SCHEMES}/Runner.xcscheme"):
+        path = project / rel
+        path.write_text(path.read_text().replace("97C146ED1CF9000F007C117D", "0123456789ABCDEF01234567"))
+    assert run_flutter_cli(project, "flavors").returncode == 0
+    action = pre_actions((project / SCHEMES / "staging.xcscheme").read_text())
+    assert 'BlueprintIdentifier = "0123456789ABCDEF01234567"' in action

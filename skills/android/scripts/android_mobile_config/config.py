@@ -40,7 +40,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "networkSecurity": {"enabled": False},
     "packageName": {
         "applicationId": "",
-        "syncSourcePackages": True,
     },
     "firebase": {
         "enabled": False,
@@ -166,11 +165,16 @@ def infer_config(root: Path) -> dict[str, Any]:
 
 
 def infer_module(root: Path) -> str:
+    """app when it exists; never a guess among other modules, which may be libraries."""
     if (root / "app" / "build.gradle.kts").exists():
         return "app"
-    for path in sorted(root.glob("*/build.gradle.kts")):
-        return path.parent.name
-    return "app"
+    modules = sorted(path.parent.name for path in root.glob("*/build.gradle.kts"))
+    if modules:
+        raise ConfigError(
+            f"No app/build.gradle.kts, and the application module could be any of: {', '.join(modules)}. "
+            'Create android-app-config.json with {"module": "<name>"}, then rerun'
+        )
+    return "app"  # later steps report the missing app/build.gradle.kts
 
 
 def infer_dimension(text: str) -> str | None:

@@ -23,7 +23,7 @@ Commands infer Android defaults in memory when `android-app-config.json` is miss
 
 ## Workflow
 
-1. Inspect the current project root and confirm the Android app module.
+1. Inspect the current project root and confirm the Android app module. Without `app/build.gradle.kts`, commands stop and ask for `"module"` in `android-app-config.json` instead of guessing.
 2. Run the relevant script instead of hand-editing generated sections.
 3. Run the matching validation command or Android Gradle task.
 4. Re-run the command when checking idempotency; the second run should not duplicate Gradle blocks, resource files, or manifest attributes.
@@ -34,8 +34,8 @@ Commands infer Android defaults in memory when `android-app-config.json` is miss
 - `mobile-app-config init`: create `android-app-config.json`; pass `--force` only when intentionally replacing an existing config.
 - `mobile-app-config flavors`: configure product flavors and flavor-specific `app_name` resources.
 - `mobile-app-config validate-flavors`: validate configured flavors and expected task names.
-- `mobile-app-config package-name`: sync `applicationId`, namespace, Kotlin/Java source package declarations, optional `--app-name`, and optional `--root-project-name`.
-- `mobile-app-config validate-package-name`: validate package-name sync.
+- `mobile-app-config package-name`: change `applicationId` only (the code's package is independent of it), plus optional `--app-name` and `--root-project-name`. `--move-sources` also changes `namespace` and moves only the files under `src/*/{kotlin,java}/<namespace>/` (and Room schema directories named after it); nothing outside that directory is read or changed.
+- `mobile-app-config validate-package-name`: validate `applicationId`; with `--move-sources` also `namespace` and the files under it.
 - `mobile-app-config firebase`: configure Firebase `google-services.json` files using Firebase CLI when `firebase.enabled=true` or Firebase flags are provided.
 - `mobile-app-config validate-firebase`: validate Firebase config files, package names, and Google Services Gradle plugin wiring.
 - `mobile-app-config assets`: generate app icons or splash screens by type.
