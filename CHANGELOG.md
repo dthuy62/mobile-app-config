@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.0
+
+Breaking:
+
+- `package-name` changes `applicationId` only by default, following Android's model where the application ID and the code's package are independent. It no longer infers a package from every `package` declaration under `src/`, which failed on Flutter's `io/flutter/plugins/GeneratedPluginRegistrant.java` ("Cannot infer source package from declarations"). The new `--move-sources` flag also changes `namespace` and moves only the files under `src/*/{kotlin,java}/<namespace>/`, reading the current package from `namespace`; Room schema directories are renamed with it only. `validate-package-name` checks `applicationId`, and with `--move-sources` also `namespace` and the files under it. The `packageName.syncSourcePackages` config key is gone.
+- A failed `firebase` run (Android and Flutter) no longer saves the `--flavor`/`--mode`/`--project` options to the config file.
+- Without `app/build.gradle.kts`, Android commands stop and ask for `"module"` in `android-app-config.json` instead of picking the first module alphabetically.
+
+Fixes and changes:
+
+- Firebase per flavor works with only some flavors configured (Android `firebase --mode per-flavor` and `flutter-app-config firebase`). Flavors without a project are skipped and reported one line each; at least one is required. Android gets a `googleServices { missingGoogleServicesStrategy = ...WARN }` block once, so a flavor without `google-services.json` still builds; the iOS plist copy phase and Crashlytics phase warn instead of failing for a flavor without a plist. The command stops before writing when a declared Google Services plugin is older than 4.4.0. `validate-firebase` checks the configured flavors only.
+- `flutter-app-config firebase` and `validate-firebase` take `--platform android|ios|all` (default `all`). With `android`, no iOS Firebase app is created, flutterfire runs for Android only and `ios/` is neither read nor changed (projects without `ios/` work).
+- `flavors` keeps Flutter's "Run Prepare Flutter Framework Script" scheme pre-action: each flavor scheme carries it byte for byte as `flutter build` writes it, with the Runner target's identifier from the project, and an existing scheme keeps its own pre- and post-actions. The schemes no longer flip in git on every build. `validate-flavors` accepts it.
+- New Google Services Gradle plugin declarations use 4.6.0 (was 4.5.0).
+- Every command now keeps to a declared set of files: `tests/test_declared_file_sets.py` checks that it changes only those, that a rerun changes nothing, and that its validate command catches a hand edit.
+- `scripts/refresh_flutter_fixtures.sh` regenerates the Flutter fixtures (and the scheme Flutter writes) with the installed Flutter; run it before each release.
+
 ## 1.4.0
 
 - Added Flutter skills `flutter`, `flutter-flavors` and `flutter-firebase` with the `flutter-app-config` CLI: `development`/`staging`/`production` flavors on Android and iOS (build configurations, xcconfig files, schemes, Podfile map) and per-flavor Firebase through flutterfire, including the iOS plist copy phase and Crashlytics dSYM upload.

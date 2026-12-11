@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from .helpers import copy_fixture, read_config, run_cli
+from .helpers import changed_files, copy_fixture, read_config, run_cli, snapshot
 
 
 def test_firebase_flags_write_config_and_single_project_files(tmp_path) -> None:
@@ -21,7 +21,7 @@ def test_firebase_flags_write_config_and_single_project_files(tmp_path) -> None:
     google_services = json.loads((project / "app" / "google-services.json").read_text())
     packages = package_names(google_services)
     assert packages == ["com.example.noflavors", "com.example.noflavors.dev", "com.example.noflavors.stg"]
-    assert 'id("com.google.gms.google-services") version "4.5.0" apply false' in (
+    assert 'id("com.google.gms.google-services") version "4.6.0" apply false' in (
         project / "build.gradle.kts"
     ).read_text()
     assert 'id("com.google.gms.google-services")' in (project / "app" / "build.gradle.kts").read_text()
@@ -107,6 +107,71 @@ def test_firebase_per_flavor_writes_flavor_files(tmp_path) -> None:
         project / "app" / "src" / "stg" / "google-services.json"
     ).read_text()
     assert "com.example.noflavors" in (project / "app" / "src" / "prod" / "google-services.json").read_text()
+
+
+def test_firebase_per_flavor_configures_only_flavors_with_a_project(tmp_path) -> None:
+    project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
+    env = firebase_env(tmp_path)
+    before = snapshot(project)
+
+    result = run_cli(project, "firebase", "--mode", "per-flavor", "--flavor", "dev=dev-project", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert "firebase: skipped stg (no Firebase project)" in result.stdout
+    assert "firebase: skipped prod (no Firebase project)" in result.stdout
+    assert changed_files(before, snapshot(project)) == {
+        "android-app-config.json",
+        "build.gradle.kts",
+        "app/build.gradle.kts",
+        "app/src/dev/google-services.json",
+    }
+    app_gradle = (project / "app" / "build.gradle.kts").read_text()
+    assert app_gradle.count("missingGoogleServicesStrategy") == 1
+    assert "MissingGoogleServicesStrategy.WARN" in app_gradle
+
+    once = snapshot(project)
+    again = run_cli(project, "firebase", env=env)
+    assert again.returncode == 0, again.stderr
+    assert snapshot(project) == once
+    assert run_cli(project, "validate-firebase").returncode == 0
+
+
+def test_firebase_per_flavor_needs_at_least_one_project(tmp_path) -> None:
+    project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
+    before = snapshot(project)
+
+    result = run_cli(project, "firebase", "--mode", "per-flavor", env=firebase_env(tmp_path))
+
+    assert result.returncode == 2
+    assert "No flavor has a Firebase project" in result.stderr
+    assert snapshot(project) == before
+
+
+def test_firebase_per_flavor_stops_on_a_plugin_too_old_for_the_warn_block(tmp_path) -> None:
+    project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
+    root_gradle = project / "build.gradle.kts"
+    root_gradle.write_text(root_gradle.read_text().replace(
+        "apply false\n", 'apply false\n  id("com.google.gms.google-services") version "4.3.15" apply false\n', 1
+    ))
+    before = snapshot(project)
+
+    result = run_cli(
+        project, "firebase", "--mode", "per-flavor", "--flavor", "dev=dev-project", env=firebase_env(tmp_path)
+    )
+
+    assert result.returncode == 2
+    assert "4.4.0 or later" in result.stderr
+    assert snapshot(project) == before
+
+
+def test_validate_firebase_checks_configured_flavors_only(tmp_path) -> None:
+    project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
+    env = firebase_env(tmp_path)
+    assert run_cli(project, "firebase", "--mode", "per-flavor", "--flavor", "stg=stg-project", env=env).returncode == 0
+
+    assert run_cli(project, "validate-firebase").returncode == 0
+    (project / "app" / "src" / "stg" / "google-services.json").unlink()
+    assert run_cli(project, "validate-firebase").returncode == 1
 
 
 def test_firebase_missing_login_stops_without_writing_files(tmp_path) -> None:

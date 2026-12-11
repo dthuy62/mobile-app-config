@@ -29,6 +29,10 @@ The command stops and lists missing Firebase apps unless `--create-apps` is pass
 flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg --flavor production=my-prod --create-apps
 ```
 
+Only flavors with a project are configured; each other flavor is reported as skipped, and at least one is required. Skipped flavors still build without Firebase: Android gets the `missingGoogleServicesStrategy` WARN block (Google Services plugin 4.4.0+; an older declared version stops the command), and the iOS copy phase warns instead of failing when the flavor's plist is missing.
+
+`--platform android|ios` (default `all`) limits `firebase` and `validate-firebase` to one platform. With `android` it creates no iOS Firebase app, runs flutterfire for Android only and does not read or change `ios/`; the Dart options file of that run covers Android only, so run `--platform all` once iOS is ready. The config file is written only after a successful run.
+
 It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire. Rerun `firebase` after adding an app extension or after `pod install` adds build phases: the Crashlytics phase must stay last, or Release builds can fail with "Cycle inside Runner" (`validate-firebase` reports it).
 
 Reruns are idempotent and skip slow flutterfire network calls: a flavor whose outputs already validate and whose three `buildConfigurations` entries in `firebase.json` name the configured project is skipped (the command prints which). Changing a flavor's project, or a missing or invalid output, reruns that flavor. To force regeneration, delete that flavor's files (for example `ios/flavors/<flavor>/GoogleService-Info.plist`) and rerun.

@@ -83,7 +83,12 @@ def configure_package_name(
     application_id: str | None,
     app_name: str | None = None,
     root_project_name: str | None = None,
+    move_sources: bool = False,
 ) -> str:
+    """Change applicationId; with move_sources also namespace and the code under the namespace directory.
+
+    The application ID and the code's package are independent (Android docs), so by default nothing else is read.
+    """
     target = application_id or config.get("packageName", {}).get("applicationId", "")
     if not is_valid_application_id(target):
         raise ConfigError(f"Invalid applicationId: {target}")
@@ -92,18 +97,22 @@ def configure_package_name(
         raise ConfigError(f"Missing Kotlin Gradle file: {gradle_path}")
     gradle_text = gradle_path.read_text()
     old_application_id = infer_application_id(root, config)
-    src = root / config["module"] / "src"
-    old_source_package = old_application_id
-    sync_source_packages = config.get("packageName", {}).get("syncSourcePackages", True)
-    if sync_source_packages and source_files(src):
-        old_source_package = resolve_source_package(extract_namespace(gradle_text), source_package_declarations(src))
-    updated_gradle_text = update_gradle_package(gradle_text, target)
+    updated_gradle_text = update_application_id(gradle_text, target)
+    source_moves: list[tuple[Path, Path]] = []
+    schema_moves: list[tuple[Path, Path]] = []
+    namespace = extract_namespace(gradle_text)
+    if move_sources:
+        if namespace is None:
+            raise ConfigError(f"--move-sources reads the current package from namespace, but {gradle_path} has none")
+        updated_gradle_text = update_namespace(updated_gradle_text, target)
+        source_moves = plan_source_moves(root / config["module"] / "src", namespace, target)
+        schema_moves = plan_schema_moves(root / config["module"] / "schemas", namespace, target)
     updated_settings_text = update_root_project_name(root, root_project_name) if root_project_name else None
-    schema_moves = plan_schema_moves(root / config["module"] / "schemas", old_source_package, target) if sync_source_packages else []
-    if sync_source_packages:
-        sync_sources(src, old_source_package, target)
-        for old_dir, new_dir in schema_moves:
-            old_dir.rename(new_dir)
+    # Every check above runs before the first write, so a failed run leaves the project unchanged.
+    for old_dir, new_dir in source_moves:
+        move_package_dir(old_dir, new_dir, namespace or "", target)
+    for old_dir, new_dir in schema_moves:
+        old_dir.rename(new_dir)
     gradle_path.write_text(updated_gradle_text)
     if updated_settings_text is not None:
         (root / "settings.gradle.kts").write_text(updated_settings_text)
@@ -113,7 +122,44 @@ def configure_package_name(
     path = config_path(root)
     if path.exists():
         write_config(path, config)
-    return f"package name configured: {old_application_id} -> {target}"
+    lines = [f"package name configured: {old_application_id} -> {target}"]
+    if move_sources:
+        lines.append(f"namespace and sources moved: {namespace} -> {target} ({len(source_moves)} source roots)")
+    return "\n".join(lines)
+
+
+def namespace_dirs(src: Path, namespace: str) -> list[Path]:
+    """The declared source set: src/<set>/{kotlin,java}/<namespace as path>/ that exist."""
+    parts = namespace.split(".")
+    roots = sorted(path for path in src.glob("*/*") if path.name in {"kotlin", "java"} and path.is_dir())
+    return [root.joinpath(*parts) for root in roots if root.joinpath(*parts).is_dir()]
+
+
+def plan_source_moves(src: Path, old: str, new: str) -> list[tuple[Path, Path]]:
+    if old == new:
+        return []
+    if new.startswith(old + "."):
+        raise ConfigError(f"--move-sources cannot move {old} into its own subpackage {new}")
+    old_parts, new_parts = old.split("."), new.split(".")
+    moves = []
+    for old_dir in namespace_dirs(src, old):
+        source_root = old_dir.parents[len(old_parts) - 1]
+        new_dir = source_root.joinpath(*new_parts)
+        for path in old_dir.rglob("*"):
+            target = new_dir / path.relative_to(old_dir)
+            if path.is_file() and target.exists():
+                raise ConfigError(f"Cannot move {path}: {target} already exists")
+        moves.append((old_dir, new_dir))
+    return moves
+
+
+def move_package_dir(old_dir: Path, new_dir: Path, old: str, new: str) -> None:
+    source_root = old_dir.parents[len(old.split(".")) - 1]
+    moved = [path.relative_to(old_dir) for path in old_dir.rglob("*") if path.suffix in {".kt", ".java"}]
+    merge_move(old_dir, new_dir)
+    prune_empty(old_dir.parent, source_root)
+    for rel in moved:  # only the moved files, never ones that were already in new_dir
+        rewrite_package_refs(new_dir / rel, old, new)
 
 
 def plan_schema_moves(schemas: Path, old: str, new: str) -> list[tuple[Path, Path]]:
@@ -177,7 +223,7 @@ def update_root_project_name(root: Path, root_project_name: str) -> str:
     return updated
 
 
-def validate_package_name(root: Path, config: dict[str, Any]) -> list[str]:
+def validate_package_name(root: Path, config: dict[str, Any], move_sources: bool = False) -> list[str]:
     target = config.get("packageName", {}).get("applicationId", "") or infer_application_id(root, config)
     errors: list[str] = []
     if not is_valid_application_id(target):
@@ -185,7 +231,6 @@ def validate_package_name(root: Path, config: dict[str, Any]) -> list[str]:
     gradle_path = root / config["module"] / "build.gradle.kts"
     if not gradle_path.exists():
         return [f"Missing Kotlin Gradle file: {gradle_path}"]
-    text = gradle_path.read_text()
     try:
         application_id = infer_application_id(root, config)
     except ConfigError as exc:
@@ -193,19 +238,17 @@ def validate_package_name(root: Path, config: dict[str, Any]) -> list[str]:
         application_id = ""
     if application_id != target:
         errors.append(f"applicationId does not match {target}")
-    if extract_namespace(text) != target:
+    if not move_sources:
+        return errors
+    if extract_namespace(gradle_path.read_text()) != target:
         errors.append(f"namespace does not match {target}")
-    src = root / config["module"] / "src"
-    files = source_files(src)
-    packages = source_package_declarations(src)
-    if config.get("packageName", {}).get("syncSourcePackages", True) and files and not packages:
-        errors.append("No source package declarations found")
-    for path in files:
-        for line in path.read_text().splitlines():
-            match = re.match(r"\s*package\s+([A-Za-z_][\w.]*);?", line)
-            if match and not (match.group(1) == target or match.group(1).startswith(target + ".")):
+    for package_dir in namespace_dirs(root / config["module"] / "src", target):
+        for path in sorted(package_dir.rglob("*")):
+            if path.suffix not in {".kt", ".java"}:
+                continue
+            match = re.search(r"^\s*package\s+([A-Za-z_][\w.]*)", path.read_text(), re.MULTILINE)
+            if match and not package_is_under(match.group(1), target):
                 errors.append(f"Stale package declaration in {path}")
-                break
     return errors
 
 
@@ -214,60 +257,15 @@ def extract_namespace(text: str) -> str | None:
     return match.group(1) if match else None
 
 
-def source_package_declarations(src: Path) -> list[str]:
-    packages: list[str] = []
-    for path in source_files(src):
-        for line in path.read_text().splitlines():
-            match = re.match(r"\s*package\s+([A-Za-z_][\w.]*);?", line)
-            if match:
-                packages.append(match.group(1))
-                break
-    return packages
-
-
-def resolve_source_package(namespace: str | None, packages: list[str]) -> str:
-    if not packages:
-        raise ConfigError("Cannot infer source package: no source package declarations found")
-    if namespace and any(package_is_under(package, namespace) for package in packages):
-        if all(package_is_under(package, namespace) for package in packages):
-            return namespace
-        detail = ", ".join(sorted(set(packages)))
-        raise ConfigError(f"Cannot infer source package from declarations: {detail}")
-    common = common_package_prefix(packages)
-    if common:
-        return common
-    detail = ", ".join(sorted(set(packages)))
-    raise ConfigError(f"Cannot infer source package from declarations: {detail}")
-
-
 def package_is_under(package: str, root: str) -> bool:
     return package == root or package.startswith(root + ".")
 
 
-def common_package_prefix(packages: list[str]) -> str | None:
-    split = [package.split(".") for package in packages]
-    common: list[str] = []
-    for parts in zip(*split):
-        if len(set(parts)) != 1:
-            break
-        common.append(parts[0])
-    if len(common) < 2:
-        return None
-    root = ".".join(common)
-    if all(package_is_under(package, root) for package in packages):
-        return root
-    return None
+def update_namespace(text: str, application_id: str) -> str:
+    return re.sub(r'namespace\s*=\s*"[^"]+"', f'namespace = "{application_id}"', text, count=1)
 
 
-def update_gradle_package(text: str, application_id: str) -> str:
-    if re.search(r'namespace\s*=', text):
-        text = re.sub(r'namespace\s*=\s*"[^"]+"', f'namespace = "{application_id}"', text, count=1)
-    else:
-        android = find_block_range(text, "android")
-        if android is None:
-            raise ConfigError("Cannot find android block")
-        _start, open_index, _close_index = android
-        text = text[: open_index + 1] + f'\n  namespace = "{application_id}"' + text[open_index + 1 :]
+def update_application_id(text: str, application_id: str) -> str:
     block = find_block_range(text, "defaultConfig")
     if block is None:
         raise ConfigError("Cannot find android.defaultConfig block")
@@ -278,21 +276,6 @@ def update_gradle_package(text: str, application_id: str) -> str:
     else:
         body = body.rstrip() + f'\n    applicationId = "{application_id}"\n  '
     return text[: open_index + 1] + body + text[close_index:]
-
-
-def sync_sources(src: Path, old: str, new: str) -> None:
-    if not src.exists() or old == new:
-        rewrite_source_packages(src, old, new)
-        return
-    old_parts = old.split(".")
-    new_parts = new.split(".")
-    for source_root in list(src.glob("*/java")) + list(src.glob("*/kotlin")):
-        old_dir = source_root.joinpath(*old_parts)
-        new_dir = source_root.joinpath(*new_parts)
-        if old_dir.exists() and old_dir != new_dir:
-            merge_move(old_dir, new_dir)
-            prune_empty(old_dir.parent, source_root)
-    rewrite_source_packages(src, old, new)
 
 
 def merge_move(old_dir: Path, new_dir: Path) -> None:
@@ -315,21 +298,11 @@ def prune_empty(path: Path, stop: Path) -> None:
         path = path.parent
 
 
-def rewrite_source_packages(src: Path, old: str, new: str) -> None:
+def rewrite_package_refs(path: Path, old: str, new: str) -> None:
+    """package/import lines and fully qualified references to the old namespace, in one moved file."""
     old_re = re.escape(old)
-    for path in source_files(src):
-        text = path.read_text()
-        text = re.sub(rf"(^\s*package\s+){old_re}(\b|\.)", rf"\g<1>{new}\2", text, flags=re.MULTILINE)
-        text = re.sub(rf"(^\s*import\s+){old_re}(\b|\.)", rf"\g<1>{new}\2", text, flags=re.MULTILINE)
-        text = re.sub(rf"(?<![\w.]){old_re}\.", f"{new}.", text)
-        path.write_text(text)
-
-
-def source_files(src: Path) -> list[Path]:
-    if not src.exists():
-        return []
-    return [
-        path
-        for path in src.rglob("*")
-        if path.suffix in {".kt", ".java"} and not any(part in {"build", ".gradle", "generated"} for part in path.parts)
-    ]
+    text = path.read_text()
+    text = re.sub(rf"(^\s*package\s+){old_re}(\b|\.)", rf"\g<1>{new}\2", text, flags=re.MULTILINE)
+    text = re.sub(rf"(^\s*import\s+){old_re}(\b|\.)", rf"\g<1>{new}\2", text, flags=re.MULTILINE)
+    text = re.sub(rf"(?<![\w.]){old_re}\.", f"{new}.", text)
+    path.write_text(text)

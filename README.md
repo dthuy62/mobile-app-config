@@ -173,16 +173,23 @@ This exporter does not scan the repository. Use a repository-specific skill or e
 
 After running `mobile-app-config flavors`, run Gradle Sync in Android Studio. The expected variants are `devDebug`, `stgDebug`, `prodDebug`, `devRelease`, `stgRelease`, and `prodRelease`.
 
-### Package name sync
+### Package name
 
-Change the base Android package/application ID and sync source packages:
+The application ID and the code's package (`namespace`) are independent ([Android docs](https://developer.android.com/build/configure-app-module#set-application-id)). By default `package-name` changes `defaultConfig.applicationId` only and reads no source file:
 
 ```bash
 mobile-app-config package-name --application-id com.aistudio.taskarena.kymzap
 mobile-app-config validate-package-name
 ```
 
-The command updates app `namespace`, `defaultConfig.applicationId`, Kotlin/Java package folders, package declarations, and imports that reference the old package prefix. Optional `--app-name` updates display-name resources for `main` and for every flavor the project declares (`[DEV] Name`, `[STG] Name`, `Name` for `prod`), without creating resources for undeclared flavors; `android-app-config.json` is updated only if it already exists; optional `--root-project-name` updates `settings.gradle.kts`. Flavor `applicationIdSuffix` values are preserved. Room schema export directories (`<module>/schemas/<old.package>.<Database>/`) are renamed to the new package; the command fails before writing anything if a target directory already exists.
+`--move-sources` also changes `namespace` and moves the code. The current package is read from `namespace` in `<module>/build.gradle.kts`. Only files under `src/*/{kotlin,java}/<namespace as path>/` move; their `package` lines, imports and fully qualified references to the old namespace are rewritten. Nothing outside that directory is read or changed, so Flutter's `io/flutter/plugins/GeneratedPluginRegistrant.java` and code in other packages stay as they are; references to moved classes from outside the namespace directory are not updated. Room schema export directories (`<module>/schemas/<namespace>.<Database>/`) are renamed with `--move-sources` only. The command fails before writing anything if a target file or directory already exists.
+
+```bash
+mobile-app-config package-name --application-id com.aistudio.taskarena.kymzap --move-sources
+mobile-app-config validate-package-name --move-sources
+```
+
+`validate-package-name` checks `applicationId`; with `--move-sources` also `namespace` and the package lines of the files under the namespace directory. Optional `--app-name` updates display-name resources for `main` and for every flavor the project declares (`[DEV] Name`, `[STG] Name`, `Name` for `prod`), without creating resources for undeclared flavors; `android-app-config.json` is updated only if it already exists; optional `--root-project-name` updates `settings.gradle.kts`. Flavor `applicationIdSuffix` values are preserved.
 
 ### Android app icons and splash screens
 
@@ -244,6 +251,17 @@ Use one Firebase project per flavor:
 mobile-app-config firebase --mode per-flavor --flavor dev=my-dev --flavor stg=my-stg --flavor prod=my-prod
 ```
 
+Flavors can get their project over time. Only flavors with a project (from `--flavor` or `firebase.flavors.<name>.project`) are configured; each other flavor is reported as `firebase: skipped <name> (no Firebase project)`. At least one is required. Per-flavor mode adds once to `app/build.gradle.kts`:
+
+```kotlin
+googleServices {
+    missingGoogleServicesStrategy =
+        com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
+}
+```
+
+so a flavor without `google-services.json` still builds, without Firebase. This needs Google Services Gradle plugin 4.4.0 or later: the command stops before writing anything when the root `build.gradle.kts` or `settings.gradle.kts` declares an older version. A new declaration uses 4.6.0. `validate-firebase` checks the configured flavors only.
+
 Create missing Firebase Android apps only when explicitly requested:
 
 ```bash
@@ -283,14 +301,14 @@ cd ios && pod install
 flutter run --flavor development --dart-define-from-file=development_configs.json
 ```
 
-`flavors` creates `development`, `staging` and `production` on Android (productFlavors, per-flavor `app_name`, manifest label `@string/app_name`) and iOS (9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map), plus `<flavor>_configs.json.example` files and a `*_configs.json` `.gitignore` entry.
+`flavors` creates `development`, `staging` and `production` on Android (productFlavors, per-flavor `app_name`, manifest label `@string/app_name`) and iOS (9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes, Podfile map), plus `<flavor>_configs.json.example` files and a `*_configs.json` `.gitignore` entry. Each flavor scheme carries Flutter's "Run Prepare Flutter Framework Script" pre-action, as `flutter build` writes it (with the Runner target's identifier from the project), so Flutter does not rewrite the schemes on the next build; an existing scheme keeps its own pre- and post-actions.
 
 ```bash
 flutter-app-config firebase --flavor development=my-dev --flavor staging=my-stg --flavor production=my-prod
 flutter-app-config validate-firebase
 ```
 
-`firebase` needs one Firebase project per flavor. It stops and lists missing apps unless `--create-apps` is passed (that run only; it is not saved). It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire. Rerun `firebase` after adding an app extension or after `pod install` adds build phases: the Crashlytics phase must stay last, or Release builds can fail with "Cycle inside Runner" (`validate-firebase` reports it). `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
+`firebase` configures the flavors that have a Firebase project and reports each other flavor as skipped; at least one is required. A skipped flavor still builds without Firebase: Android gets the `missingGoogleServicesStrategy` WARN block (Google Services plugin 4.4.0+), and the iOS copy phase prints a warning instead of failing when `ios/flavors/<flavor>/GoogleService-Info.plist` is missing. `--platform android|ios` (default `all`) limits the run, and `validate-firebase --platform`, to one platform: with `android` it creates no iOS app in Firebase, runs flutterfire for Android only and does not read or change `ios/`. The Dart options file of that run covers only that platform; run `--platform all` once both are ready. The config file is written only after a successful run. It stops and lists missing apps unless `--create-apps` is passed (that run only; it is not saved). It runs flutterfire per flavor and iOS build configuration, ensures the google-services Gradle plugin once, and adds the iOS plist copy phase and a Crashlytics upload phase that calls the Crashlytics run script directly. It removes flutterfire's build-time phases, so builds do not need flutterfire. Rerun `firebase` after adding an app extension or after `pod install` adds build phases: the Crashlytics phase must stay last, or Release builds can fail with "Cycle inside Runner" (`validate-firebase` reports it). `--google-sign-in` writes `GID_CLIENT_ID` and `REVERSED_CLIENT_ID` to the xcconfigs and Info.plist.
 
 ```bash
 flutter-app-config icons --flavor development=icons/dev.png --flavor staging=icons/stg.png
@@ -341,6 +359,14 @@ python3 -m pytest
 ```
 
 The test suite uses small Kotlin Gradle Android fixtures and does not require building a real Android app.
+
+`tests/test_declared_file_sets.py` holds each command's declared file set: a command may change only those files, a rerun changes nothing, and its validate command passes after it and fails after a hand edit.
+
+The Flutter fixtures come from `flutter create` with the Flutter version in `tests/fixtures/flutter_basic_app/FLUTTER_VERSION`. Before each release, regenerate them with the installed Flutter and rerun the tests; a diff under `tests/fixtures` means Flutter changed what it writes:
+
+```bash
+scripts/refresh_flutter_fixtures.sh
+```
 
 ## References
 

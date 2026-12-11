@@ -1,6 +1,6 @@
 {
   "name": "mobile-app-config",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "Configure Android and Flutter (Android and iOS) app projects, flavors and Firebase, and convert Figma or text design tokens into Flutter design-system Dart files from agent workflows.",
   "author": {
     "name": "dthuy62",

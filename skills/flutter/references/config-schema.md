@@ -28,7 +28,7 @@ The config file is `flutter-app-config.json` in the Flutter project root. It is 
 - `appName` is inferred from `android:label` in `AndroidManifest.xml`, else `name` in `pubspec.yaml`.
 - The file decides which flavors exist; defaults only fill missing fields. Flavor names must match `^[a-z][a-z0-9]*$`.
 - `androidSuffix` and `iosSuffix` are appended to the application id and bundle id.
-- `firebase.flavors.<name>.project` is the Firebase project id for that flavor. `firebase` fills it from `--flavor NAME=PROJECT` and sets `enabled`.
+- `firebase.flavors.<name>.project` is the Firebase project id for that flavor. `firebase` fills it from `--flavor NAME=PROJECT` and sets `enabled`. An empty value means the flavor has no project yet: `firebase` skips it.
 - `firebase.googleSignIn` mirrors `--google-sign-in`. `--create-apps` applies to that run only and is never stored.
 - `firebase.optionsDir` is where flutterfire writes the per-flavor options files.
 - `icons.<flavor>` is the source PNG (relative to the project root) for that flavor's launcher icon; `icons --flavor NAME=PATH` sets it.

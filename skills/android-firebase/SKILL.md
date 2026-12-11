@@ -28,6 +28,8 @@ One Firebase project per flavor:
 mobile-app-config firebase --mode per-flavor --flavor dev=my-dev --flavor stg=my-stg --flavor prod=my-prod
 ```
 
+Flavors without a project yet are skipped and reported one line each (`--flavor dev=my-dev` alone is fine); at least one is required. Per-flavor mode adds a `googleServices { missingGoogleServicesStrategy = ...WARN }` block to `app/build.gradle.kts` once, so skipped flavors build without Firebase. It needs Google Services plugin 4.4.0+; an older declared version stops the command before any write. `validate-firebase` checks configured flavors only.
+
 Create missing Firebase Android apps only when explicitly requested:
 
 ```bash

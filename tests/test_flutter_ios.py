@@ -122,6 +122,7 @@ def test_run_ios_raises_on_crash(tmp_path):
 def flavored_project(tmp_path):
     project = copy_flutter_fixture(tmp_path)
     config = load_or_infer(project)
+    config["firebase"]["flavors"] = {name: {"project": f"{name}-project"} for name in config["flavors"]}
     run_ios("flavors", flavors_payload(project, config))
     return project, config
 
@@ -154,7 +155,8 @@ COPY_SCRIPT = (
     'case "$CONFIGURATION" in *-*) ;; *) echo "error: build with --flavor <name>"; exit 1 ;; esac\n'
     'FLAVOR="${CONFIGURATION##*-}"\n'
     'SRC="${SRCROOT}/flavors/${FLAVOR}/GoogleService-Info.plist"\n'
-    '[ -f "$SRC" ] || { echo "error: missing $SRC"; exit 1; }\n'
+    '# Like Android\'s missingGoogleServicesStrategy WARN: a flavor without a Firebase project builds without Firebase.\n'
+    '[ -f "$SRC" ] || { echo "warning: no $SRC; ${FLAVOR} builds without Firebase"; exit 0; }\n'
     'cp -f "$SRC" "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"\n'
 )
 
@@ -167,8 +169,18 @@ CRASHLYTICS_SCRIPT = (
     '  RUN="${DERIVED_DATA_PATH}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"\n'
     'fi\n'
     '[ -x "$RUN" ] || { echo "warning: Crashlytics run script not found; dSYM not uploaded"; exit 0; }\n'
-    '"$RUN" -gsp "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist" -p ios\n'
+    'PLIST="${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/GoogleService-Info.plist"\n'
+    '[ -f "$PLIST" ] || { echo "warning: no GoogleService-Info.plist in the app; dSYM not uploaded"; exit 0; }\n'
+    '"$RUN" -gsp "$PLIST" -p ios\n'
 )
+
+
+def test_copy_phase_warns_and_succeeds_for_a_flavor_without_a_plist(tmp_path):
+    env = {"PATH": "/usr/bin:/bin", "CONFIGURATION": "Release-staging", "SRCROOT": str(tmp_path),
+           "BUILT_PRODUCTS_DIR": str(tmp_path), "PRODUCT_NAME": "Runner"}
+    result = subprocess.run(["/bin/sh", "-c", COPY_SCRIPT], env=env, capture_output=True, text=True, check=False)
+    assert result.returncode == 0
+    assert "warning:" in result.stdout and "staging builds without Firebase" in result.stdout
 
 
 def add_runner_phases(project, phases, front=False):

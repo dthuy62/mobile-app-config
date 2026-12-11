@@ -173,3 +173,20 @@ def test_config_explicit_build_config_fields_are_not_merged_with_defaults() -> N
     assert config["flavors"]["qa"]["buildConfigFields"] == {"X": "1"}
     assert config["flavors"]["dev"]["buildConfigFields"] == {}
     assert config["flavors"]["dev"]["applicationIdSuffix"] == ".dev"
+
+
+def test_module_is_not_guessed_when_app_is_missing(tmp_path) -> None:
+    project = copy_fixture(tmp_path, "kotlin_no_flavors_app")
+    (project / "app").rename(project / "mobile")
+    library = project / "core" / "build.gradle.kts"
+    library.parent.mkdir()
+    library.write_text('plugins { id("com.android.library") }\n')
+
+    result = run_cli(project, "init")
+
+    assert result.returncode == 2
+    assert "core, mobile" in result.stderr and '"module"' in result.stderr
+    assert not (project / "android-app-config.json").exists()
+
+    (project / "android-app-config.json").write_text('{"module": "mobile"}\n')
+    assert run_cli(project, "validate-package-name").returncode == 0

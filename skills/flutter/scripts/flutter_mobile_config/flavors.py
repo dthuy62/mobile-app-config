@@ -47,6 +47,11 @@ def configure_flavors(
     ]
 
 
-def validate_flavors(root: Path, config: dict[str, Any], bundle_ids: dict[str, str]) -> list[str]:
-    result = run_ios("validate-flavors", _ios_payload(root, config, bundle_ids))
-    return validate_android_flavors(root, config) + result["errors"] + validate_podfile_map(root, config)
+def validate_flavors(
+    root: Path, config: dict[str, Any], bundle_ids: dict[str, str], platforms: tuple[str, ...] = ("android", "ios")
+) -> list[str]:
+    errors = validate_android_flavors(root, config) if "android" in platforms else []
+    if "ios" in platforms:
+        errors += run_ios("validate-flavors", _ios_payload(root, config, bundle_ids))["errors"]
+        errors += validate_podfile_map(root, config)
+    return errors

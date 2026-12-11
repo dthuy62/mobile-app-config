@@ -30,3 +30,12 @@ def run_cli(project: Path, *args: str, env: dict[str, str] | None = None) -> sub
 
 def read_config(project: Path) -> dict:
     return json.loads((project / "android-app-config.json").read_text())
+
+
+def snapshot(project: Path) -> dict[str, bytes]:
+    """Every file's bytes by relative path, to assert exactly which files a command changed."""
+    return {str(p.relative_to(project)): p.read_bytes() for p in sorted(project.rglob("*")) if p.is_file()}
+
+
+def changed_files(before: dict[str, bytes], after: dict[str, bytes]) -> set[str]:
+    return {path for path in before.keys() | after.keys() if before.get(path) != after.get(path)}

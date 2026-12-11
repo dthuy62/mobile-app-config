@@ -55,6 +55,9 @@ FAKE_FIREBASE = '''#!/usr/bin/env python3
 import json, os, sys
 
 args = sys.argv[1:]
+if os.environ.get("FAKE_FIREBASE_LOG"):
+    with open(os.environ["FAKE_FIREBASE_LOG"], "a") as log:
+        log.write(json.dumps(args) + "\\n")
 if os.environ["FAKE_FIREBASE_LOGGED_IN"] != "1":
     print("Error: not logged in", file=sys.stderr)
     raise SystemExit(1)
@@ -129,6 +132,7 @@ def flutter_firebase_env(
     env["FAKE_FIREBASE_LOGGED_IN"] = "1" if logged_in else "0"
     env["FAKE_FIREBASE_MISSING"] = json.dumps([list(m) for m in missing])
     env["FAKE_FLUTTERFIRE_LOG"] = str(tmp_path / "flutterfire.log")
+    env["FAKE_FIREBASE_LOG"] = str(tmp_path / "firebase.log")
     env["FAKE_FLUTTERFIRE_SLEEP"] = str(flutterfire_sleep)
     env["FAKE_FLUTTERFIRE_EXIT"] = str(flutterfire_exit)
     return env

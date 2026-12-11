@@ -128,20 +128,21 @@ def persist_app_name(root: Path, config: dict[str, Any]) -> bool:
     return True
 
 
-def preflight_layout(root: Path, config: dict[str, Any]) -> None:
-    if (root / "android" / "app" / "build.gradle").exists():
+def preflight_layout(root: Path, config: dict[str, Any], platforms: tuple[str, ...] = ("android", "ios")) -> None:
+    if "android" in platforms and (root / "android" / "app" / "build.gradle").exists():
         raise ConfigError("android/app/build.gradle (Groovy) found; only Kotlin DSL (build.gradle.kts) is supported")
-    required = (
-        "android/app/build.gradle.kts",
-        "android/settings.gradle.kts",
-        "ios/Flutter/Debug.xcconfig",
-        "ios/Flutter/Release.xcconfig",
-        "ios/Runner.xcodeproj",
-        "ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme",
-    )
-    for rel in required:
+    required = {
+        "android": ("android/app/build.gradle.kts", "android/settings.gradle.kts"),
+        "ios": (
+            "ios/Flutter/Debug.xcconfig",
+            "ios/Flutter/Release.xcconfig",
+            "ios/Runner.xcodeproj",
+            "ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme",
+        ),
+    }
+    for rel in (rel for platform in platforms for rel in required[platform]):
         if not (root / rel).exists():
-            raise ConfigError(f"{rel} not found; expected a Flutter project root with android/ and ios/")
+            raise ConfigError(f"{rel} not found; expected a Flutter project root with {' and '.join(platforms)}/")
     for name in config["flavors"]:
         if not FLAVOR_NAME.match(name):
             raise ConfigError(f"Invalid flavor name {name!r}: must match {FLAVOR_NAME.pattern}")
@@ -152,6 +153,8 @@ def preflight_layout(root: Path, config: dict[str, Any]) -> None:
         value = str(raw)
         if "//" in value or "\n" in value or "\r" in value:
             raise ConfigError(f"{label} {value!r} must not contain '//' or a line break (xcconfig would truncate it)")
+    if "ios" not in platforms:
+        return
     allowed = set(BASES) | {f"{base}-{name}" for base in BASES for name in config["flavors"]}
     configs = run_ios("info", {"project": str(root / "ios" / "Runner.xcodeproj")})["data"]["configurations"]
     unknown = [name for name in configs if name not in allowed]

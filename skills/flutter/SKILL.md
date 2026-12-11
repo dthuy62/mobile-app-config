@@ -43,8 +43,8 @@ Commands infer defaults in memory when `flutter-app-config.json` is missing. `in
 - `flutter-app-config init`: create `flutter-app-config.json`; pass `--force` only when intentionally replacing it.
 - `flutter-app-config flavors`: create `development`, `staging` and `production` on Android and iOS.
 - `flutter-app-config validate-flavors`: validate the flavor setup on both platforms.
-- `flutter-app-config firebase`: run flutterfire per flavor and wire Gradle and Xcode for Firebase.
-- `flutter-app-config validate-firebase`: validate Firebase options files, Gradle plugin and Xcode phases.
+- `flutter-app-config firebase [--platform android|ios|all]`: run flutterfire for each flavor that has a Firebase project (others are skipped and reported) and wire Gradle and Xcode for Firebase.
+- `flutter-app-config validate-firebase [--platform android|ios|all]`: validate Firebase options files, Gradle plugin and Xcode phases of the configured flavors.
 - `flutter-app-config icons --flavor NAME=PATH`: per-flavor launcher icons on Android and iOS (Pillow).
 - `flutter-app-config validate-icons`: validate the icon files and iOS icon settings.
 - `flutter-app-config splash --image PATH --background #RRGGBB [--dark-image PATH] [--dark-background #RRGGBB]`: one native launch screen for all flavors (Pillow). The logo is drawn at 4x: a 400x300 PNG shows as 100x75 dp/pt. Android gets `launch_background.xml`, per-density `splash_logo.png` and Android 12+ `windowSplashScreenBackground`/`windowSplashScreenAnimatedIcon` in `values-v31` and `values-night-v31`; iOS gets the `LaunchImage` image set, a `LaunchBackground` color set and `LaunchScreen.storyboard` pointing at it. `--dark-image`/`--dark-background` add dark-mode variants. Settings are saved under `splash`, so a bare `splash` rerun regenerates them; `validate-splash` checks the files.

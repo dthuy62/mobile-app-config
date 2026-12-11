@@ -36,8 +36,7 @@ The default config file is `android-app-config.json` in the Android project root
     "enabled": false
   },
   "packageName": {
-    "applicationId": "",
-    "syncSourcePackages": true
+    "applicationId": ""
   },
   "firebase": {
     "enabled": false,

@@ -42,10 +42,14 @@ def main(argv: list[str] | None = None) -> int:
                 config.setdefault("assets", {})["types"] = asset_types(args.type)
             return report_errors(validate_assets(root, config), "assets valid")
         if args.command == "package-name":
-            print(configure_package_name(root, config, args.application_id, args.app_name, args.root_project_name))
+            print(
+                configure_package_name(
+                    root, config, args.application_id, args.app_name, args.root_project_name, args.move_sources
+                )
+            )
             return 0
         if args.command == "validate-package-name":
-            return report_errors(validate_package_name(root, config), "package name valid")
+            return report_errors(validate_package_name(root, config, args.move_sources), "package name valid")
         if args.command == "network-security":
             print(configure_network_security(root, config))
             return 0
@@ -53,9 +57,9 @@ def main(argv: list[str] | None = None) -> int:
             return report_errors(validate_network_security(root, config), "network security valid")
         if args.command == "firebase":
             apply_firebase_args(config, args)
-            if any([args.mode, args.project, args.flavor, args.create_apps]):
-                write_config(config_path(root), config)
             print(configure_firebase(root, config))
+            if any([args.mode, args.project, args.flavor, args.create_apps]):  # after success: a failed run writes nothing
+                write_config(config_path(root), config)
             return 0
         if args.command == "validate-firebase":
             return report_errors(validate_firebase(root, config), "firebase valid")
@@ -82,7 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     package_name.add_argument("--application-id", required=True)
     package_name.add_argument("--app-name")
     package_name.add_argument("--root-project-name")
-    sub.add_parser("validate-package-name")
+    move_help = "also change namespace and move the code under src/*/{kotlin,java}/<namespace>/"
+    package_name.add_argument("--move-sources", action="store_true", help=move_help)
+    sub.add_parser("validate-package-name").add_argument(
+        "--move-sources", action="store_true", help="also check namespace and the code under it"
+    )
     firebase = sub.add_parser(
         "firebase",
         epilog=(

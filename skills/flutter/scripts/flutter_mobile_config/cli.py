@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .android import android_packages
 from .config import ConfigError, config_path, load_or_infer, load_or_init, persist_app_name, preflight_layout, write_config
-from .firebase import apply_firebase_args, configure_firebase, validate_firebase, validate_firebase_config
+from .firebase import apply_firebase_args, configure_firebase, platforms_for, validate_firebase
 from .flavors import configure_flavors, validate_flavors
 from .icons import apply_icon_args, configure_icons, validate_icons
 from .splash import apply_splash_args, configure_splash, validate_splash
@@ -18,15 +18,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
+        # --platform limits every file a Firebase command reads or writes to that platform.
+        platforms = platforms_for(getattr(args, "platform", "all"))
         # Preflight runs on the inferred or on-disk config before anything is written.
-        preflight_layout(root, load_or_infer(root))
+        preflight_layout(root, load_or_infer(root), platforms)
         if args.command == "init":
             config, created = load_or_init(root, force=args.force)
             print(f"{'Wrote' if created else 'Using existing'} {config_path(root)}")
             print(f"flavors={','.join(config['flavors'])}")
             return 0
         config = load_or_infer(root)
-        packages, bundle_ids = android_packages(root, config), ios_bundle_ids(root, config)
+        packages = android_packages(root, config) if "android" in platforms else {}
+        bundle_ids = ios_bundle_ids(root, config) if "ios" in platforms else {}
         if args.command == "flavors":
             lines = configure_flavors(root, config, packages, bundle_ids)
             if persist_app_name(root, config):  # only after success, so a failed run writes nothing
@@ -36,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate-flavors":
             return report_errors(validate_flavors(root, config, bundle_ids), "flavors valid")
         if args.command == "firebase":
-            return run_firebase_command(root, config, args, packages, bundle_ids)
+            return run_firebase_command(root, config, args, packages, bundle_ids, platforms)
         if args.command == "icons":
             changed = apply_icon_args(config, args.flavor)
             print("\n".join(configure_icons(root, config, bundle_ids)))
@@ -56,8 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate-firebase":
             if not config["firebase"].get("enabled"):
                 raise ConfigError("Firebase is not enabled; run firebase first")
-            validate_firebase_config(config)
-            return report_errors(validate_firebase(root, config, packages, bundle_ids), "firebase valid")
+            return report_errors(validate_firebase(root, config, packages, bundle_ids, platforms), "firebase valid")
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -66,15 +68,19 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_firebase_command(
-    root: Path, config: dict, args: argparse.Namespace, packages: dict[str, str], bundle_ids: dict[str, str]
+    root: Path,
+    config: dict,
+    args: argparse.Namespace,
+    packages: dict[str, str],
+    bundle_ids: dict[str, str],
+    platforms: tuple[str, ...],
 ) -> int:
-    if apply_firebase_args(config, args):
-        validate_firebase_config(config)
-        write_config(config_path(root), config)
-    elif not config["firebase"].get("enabled"):
+    changed = apply_firebase_args(config, args)
+    if not changed and not config["firebase"].get("enabled"):
         raise ConfigError("Firebase is not enabled; pass --flavor NAME=PROJECT or --google-sign-in")
-    validate_firebase_config(config)
-    print("\n".join(configure_firebase(root, config, args.create_apps, packages, bundle_ids)))
+    print("\n".join(configure_firebase(root, config, args.create_apps, packages, bundle_ids, platforms)))
+    if changed:  # only after success, so a failed run writes nothing
+        write_config(config_path(root), config)
     return 0
 
 
@@ -86,8 +92,12 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--force", action="store_true")
     sub.add_parser("flavors")
     sub.add_parser("validate-flavors")
-    sub.add_parser("validate-firebase")
+    platform_help = "configure or check only this platform (default: all)"
+    sub.add_parser("validate-firebase").add_argument(
+        "--platform", choices=["android", "ios", "all"], default="all", help=platform_help
+    )
     firebase = sub.add_parser("firebase")
+    firebase.add_argument("--platform", choices=["android", "ios", "all"], default="all", help=platform_help)
     firebase.add_argument("--flavor", action="append", metavar="NAME=PROJECT")
     firebase.add_argument("--create-apps", action="store_true")
     firebase.add_argument("--google-sign-in", action="store_true")
