@@ -1,11 +1,21 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from .android import android_packages
-from .config import ConfigError, config_path, load_or_infer, load_or_init, persist_app_name, preflight_layout, write_config
+from .config import (
+    ConfigError,
+    check_ios_bundle_id,
+    config_path,
+    load_or_infer,
+    load_or_init,
+    persist_app_name,
+    preflight_layout,
+    write_config,
+)
 from .firebase import apply_firebase_args, configure_firebase, platforms_for, validate_firebase
 from .flavors import configure_flavors, validate_flavors
 from .icons import apply_icon_args, configure_icons, validate_icons
@@ -20,6 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         # --platform limits every file a Firebase command reads or writes to that platform.
         platforms = platforms_for(getattr(args, "platform", "all"))
+        new_bundle_id = getattr(args, "ios_bundle_id", None)
+        if new_bundle_id is not None:
+            check_ios_bundle_id(new_bundle_id, "--ios-bundle-id")
         # Preflight runs on the inferred or on-disk config before anything is written.
         preflight_layout(root, load_or_infer(root), platforms)
         if args.command == "init":
@@ -28,12 +41,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"flavors={','.join(config['flavors'])}")
             return 0
         config = load_or_infer(root)
+        bundle_id_changed = new_bundle_id is not None and config.get("iosBundleId") != new_bundle_id
+        if new_bundle_id is not None:
+            config["iosBundleId"] = new_bundle_id
         packages = android_packages(root, config) if "android" in platforms else {}
         bundle_ids = ios_bundle_ids(root, config) if "ios" in platforms else {}
         if args.command == "flavors":
             lines = configure_flavors(root, config, packages, bundle_ids)
             if persist_app_name(root, config):  # only after success, so a failed run writes nothing
                 print(f"Saved appName {config['appName']!r} to {config_path(root)}")
+            if bundle_id_changed:
+                save_ios_bundle_id(root, new_bundle_id)
+                print(f"Saved iosBundleId {new_bundle_id!r} to {config_path(root)}")
             print("\n".join(lines))
             return 0
         if args.command == "validate-flavors":
@@ -90,7 +109,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init")
     init.add_argument("--force", action="store_true")
-    sub.add_parser("flavors")
+    sub.add_parser("flavors").add_argument(
+        "--ios-bundle-id", metavar="ID", help="iOS base bundle id, saved as iosBundleId; flavors add iosSuffix"
+    )
     sub.add_parser("validate-flavors")
     platform_help = "configure or check only this platform (default: all)"
     sub.add_parser("validate-firebase").add_argument(
@@ -111,6 +132,14 @@ def build_parser() -> argparse.ArgumentParser:
     splash.add_argument("--dark-background", metavar="#RRGGBB")
     sub.add_parser("validate-splash")
     return parser
+
+
+def save_ios_bundle_id(root: Path, bundle_id: str) -> None:
+    """Write only iosBundleId into the file, so defaults the user never wrote stay out of it."""
+    path = config_path(root)
+    raw = json.loads(path.read_text())
+    raw["iosBundleId"] = bundle_id
+    write_config(path, raw)
 
 
 def report_errors(errors: list[str], ok_message: str) -> int:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,23 @@ def run_flutterfire(root: Path, args: list[str]) -> None:
         ) from exc
     if result.returncode != 0:
         raise ConfigError(f"flutterfire {' '.join(args)} failed:\n{(result.stderr or result.stdout).strip()}")
+
+
+def dart_command(root: Path) -> list[str]:
+    """`fvm dart` when the project pins Flutter with .fvmrc, else `dart`; a ConfigError when it is not installed."""
+    command = ["fvm", "dart"] if (root / ".fvmrc").is_file() else ["dart"]
+    if shutil.which(command[0]) is None:
+        why = "the project has .fvmrc" if command[0] == "fvm" else "the project has no .fvmrc"
+        raise ConfigError(f"{command[0]} not found ({why}); it is needed to format the Firebase options files")
+    return command
+
+
+def format_dart(root: Path, files: list[str]) -> None:
+    """Format the options files flutterfire wrote, so a CI `dart format --set-exit-if-changed` step passes."""
+    command = [*dart_command(root), "format", *files]
+    result = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, text=True, capture_output=True, check=False)
+    if result.returncode != 0:
+        raise ConfigError(f"{' '.join(command)} failed:\n{(result.stderr or result.stdout).strip()}")
 
 
 def _code(path: Path) -> str:

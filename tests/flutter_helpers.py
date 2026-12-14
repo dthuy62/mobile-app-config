@@ -66,7 +66,7 @@ if args[:2] == ["projects:list", "--json"]:
 elif args[:1] == ["apps:list"]:
     platform, project = args[1].lower(), args[args.index("--project") + 1]
     missing = {tuple(m) for m in json.loads(os.environ["FAKE_FIREBASE_MISSING"])}
-    base = "com.example.flutter_basic_app" if platform == "android" else "com.example.flutterBasicApp"
+    base = "com.example.flutter_basic_app" if platform == "android" else os.environ.get("FAKE_FIREBASE_IOS_BASE", "com.example.flutterBasicApp")
     key = "packageName" if platform == "android" else "bundleId"
     ids = [base + suffix for suffix in ("", ".dev", ".staging")]
     print(json.dumps({"result": [{key: i} for i in ids if (project, platform, i) not in missing]}))
@@ -97,8 +97,8 @@ for flag in ("--out", "--android-out", "--ios-out"):
         elif flag == "--ios-out":
             import plistlib
             text = plistlib.dumps({"BUNDLE_ID": args[args.index("--ios-bundle-id") + 1]}).decode()
-        else:
-            text = "// fake flutterfire output for " + flag + "\\n"
+        else:  # valid Dart that `dart format` changes, like flutterfire's own output
+            text = "class DefaultFirebaseOptions{static const projectId='" + args[args.index("--project") + 1] + "';}\\n"
         path.write_text(text)
         outputs[flag.lstrip("-")] = str(path)
 firebase_json = Path("firebase.json")
@@ -106,6 +106,13 @@ data = json.loads(firebase_json.read_text()) if firebase_json.exists() else {}
 project = args[args.index("--project") + 1] if "--project" in args else ""
 entries = data.setdefault("flutter", {}).setdefault("platforms", {})
 entries[outputs.get("out") or outputs.get("android-out", "default")] = {"projectId": project, "outputs": outputs}
+if "--android-out" in args:  # keyed by the output folder, as flutterfire does: "src/<flavor>"
+    android = data["flutter"]["platforms"].setdefault("android", {}).setdefault("buildConfigurations", {})
+    android[str(Path(outputs["android-out"]).parent.relative_to("android/app"))] = {
+        "projectId": project,
+        "appId": "1:1:android:abc",
+        "fileOutput": outputs["android-out"],
+    }
 if "--ios-build-config" in args:
     ios = data["flutter"]["platforms"].setdefault("ios", {})
     ios.setdefault("buildConfigurations", {})[args[args.index("--ios-build-config") + 1]] = {
@@ -118,13 +125,30 @@ firebase_json.write_text(json.dumps(data, indent=2, sort_keys=True) + "\\n")
 '''
 
 
+FAKE_DART = '''#!/usr/bin/env python3
+import json, os, sys
+
+with open(os.environ["FAKE_DART_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+'''
+
+
 def flutter_firebase_env(
-    tmp_path: Path, *, missing=(), logged_in: bool = True, flutterfire_sleep: float = 0, flutterfire_exit: int = 0
+    tmp_path: Path,
+    *,
+    missing=(),
+    logged_in: bool = True,
+    flutterfire_sleep: float = 0,
+    flutterfire_exit: int = 0,
+    real_dart: bool = False,
+    ios_base: str = "com.example.flutterBasicApp",
 ) -> dict[str, str]:
-    """Env with fake `firebase` and `flutterfire` on PATH; missing = (project, "android"|"ios", id) tuples."""
+    """Env with fake `firebase`, `flutterfire` and (unless real_dart) `dart` on PATH; missing = (project,
+    "android"|"ios", id) tuples; ios_base is the bundle id the fake Firebase projects list, plus .dev/.staging."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in (("firebase", FAKE_FIREBASE), ("flutterfire", FAKE_FLUTTERFIRE)):
+    fakes = (("firebase", FAKE_FIREBASE), ("flutterfire", FAKE_FLUTTERFIRE)) + (() if real_dart else (("dart", FAKE_DART),))
+    for name, body in fakes:
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     env = os.environ.copy()
@@ -135,4 +159,6 @@ def flutter_firebase_env(
     env["FAKE_FIREBASE_LOG"] = str(tmp_path / "firebase.log")
     env["FAKE_FLUTTERFIRE_SLEEP"] = str(flutterfire_sleep)
     env["FAKE_FLUTTERFIRE_EXIT"] = str(flutterfire_exit)
+    env["FAKE_DART_LOG"] = str(tmp_path / "dart.log")
+    env["FAKE_FIREBASE_IOS_BASE"] = ios_base
     return env

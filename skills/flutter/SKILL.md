@@ -42,8 +42,9 @@ Commands infer defaults in memory when `flutter-app-config.json` is missing. `in
 
 - `flutter-app-config init`: create `flutter-app-config.json`; pass `--force` only when intentionally replacing it.
 - `flutter-app-config flavors`: create `development`, `staging` and `production` on Android and iOS.
-- `flutter-app-config validate-flavors`: validate the flavor setup on both platforms.
-- `flutter-app-config firebase [--platform android|ios|all]`: run flutterfire for each flavor that has a Firebase project (others are skipped and reported) and wire Gradle and Xcode for Firebase.
+- `flutter-app-config flavors --ios-bundle-id ID`: also set the iOS base bundle id, saved as `iosBundleId` (flavors add `iosSuffix`; all-empty suffixes give every flavor that one id).
+- `flutter-app-config validate-flavors`: validate the flavor setup on both platforms, including the iOS base, RunnerTests and flavor bundle ids when `iosBundleId` is set.
+- `flutter-app-config firebase [--platform android|ios|all]`: run flutterfire for each flavor that has a Firebase project (others are skipped and reported), format the options files it wrote with `dart format` (`fvm dart` when the project has `.fvmrc`), and wire Gradle and Xcode for Firebase. Reruns skip flutterfire for flavors already done for the platforms of the run.
 - `flutter-app-config validate-firebase [--platform android|ios|all]`: validate Firebase options files, Gradle plugin and Xcode phases of the configured flavors.
 - `flutter-app-config icons --flavor NAME=PATH`: per-flavor launcher icons on Android and iOS (Pillow).
 - `flutter-app-config validate-icons`: validate the icon files and iOS icon settings.

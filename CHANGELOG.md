@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0
+
+- `flutter-app-config flavors --ios-bundle-id ID` sets the iOS base bundle id, saved as top-level `iosBundleId` in `flutter-app-config.json` (format checked). `flavors` writes it to the Runner target's plain Debug/Profile/Release configurations and `ID.RunnerTests` to the RunnerTests configurations that set a bundle id; the flavor xcconfigs get `ID` + `iosSuffix` as before. Without `iosBundleId` nothing changes: the base is read from the Runner Release configuration. `validate-flavors` checks the base, RunnerTests and every flavor id.
+- Flavors may share one iOS bundle id: an `iosSuffix` of `""` for every flavor is valid. `validate-flavors` no longer reports "iOS bundle ids are not unique"; the ids come from the config. `firebase` works with one bundle id when each flavor has its own Firebase project.
+- `flutter-app-config firebase` runs `dart format` on exactly the options files flutterfire wrote in that run (`fvm dart` when the project has `.fvmrc`, else `dart`), so a CI `dart format --set-exit-if-changed` step passes and a rerun leaves them byte-identical. It stops before flutterfire when that tool is not installed.
+- `firebase` reruns skip flutterfire for every `--platform`, not only `all`: the skip check reads the `firebase.json` entries of the platforms of the run (Android `src/<flavor>`, iOS `<Base>-<flavor>`). The output names the flavors skipped and the flavors configured; a run where every flavor is skipped no longer prints "flutterfire configured".
+
 ## 2.0.0
 
 Breaking:
