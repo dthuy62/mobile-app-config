@@ -15,6 +15,8 @@ def _ios_payload(root: Path, config: dict[str, Any], bundle_ids: dict[str, str])
     return {
         "project": str(root / "ios" / "Runner.xcodeproj"),
         "appName": config["appName"],
+        # None keeps the Runner and RunnerTests bundle ids as they are (2.0.0 behaviour).
+        "baseBundleId": config.get("iosBundleId"),
         "flavors": {name: {"bundleId": bundle_ids[name], "appName": f["appName"]} for name, f in config["flavors"].items()},
     }
 

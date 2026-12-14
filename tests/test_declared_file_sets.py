@@ -151,6 +151,19 @@ CASES = [
         flutter=True,
     ),
     Case(
+        "flutter flavors --ios-bundle-id",
+        flutter_project,
+        ("flavors", "--ios-bundle-id", "app.example.real"),
+        ("flutter-app-config.json", "ios/Flutter/*-*.xcconfig", "ios/Runner.xcodeproj/project.pbxproj"),
+        ("validate-flavors",),
+        replace_in(
+            "ios/Flutter/Release-staging.xcconfig",
+            "PRODUCT_BUNDLE_IDENTIFIER = app.example.real.staging",
+            "PRODUCT_BUNDLE_IDENTIFIER = app.example.other",
+        ),
+        flutter=True,
+    ),
+    Case(
         "flutter icons",
         flutter_project,
         ("icons", "--flavor", "development=icon.png"),

@@ -37,7 +37,8 @@ def run_ios(command: str, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def ios_bundle_ids(root: Path, config: dict[str, Any]) -> dict[str, str]:
-    base = run_ios("info", {"project": str(root / "ios" / "Runner.xcodeproj")})["data"]["bundleId"]
+    """Base + iosSuffix per flavor; the base is iosBundleId when set, else Runner's Release bundle id."""
+    base = config.get("iosBundleId") or run_ios("info", {"project": str(root / "ios" / "Runner.xcodeproj")})["data"]["bundleId"]
     if not base:
         raise ConfigError("Runner Release configuration has no PRODUCT_BUNDLE_IDENTIFIER")
     return {name: base + flavor["iosSuffix"] for name, flavor in config["flavors"].items()}

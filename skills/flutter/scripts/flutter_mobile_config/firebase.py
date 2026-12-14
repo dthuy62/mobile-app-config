@@ -14,7 +14,7 @@ from android_mobile_config.gradle_kts import MISSING_STRATEGY_BLOCK, check_googl
 
 from .config import BASES, ConfigError
 from .flavors import validate_flavors
-from .flutterfire import ensure_google_services_once, flutterfire_runs, run_flutterfire
+from .flutterfire import dart_command, ensure_google_services_once, flutterfire_runs, format_dart, run_flutterfire
 
 PLATFORMS = ("android", "ios")
 
@@ -67,6 +67,7 @@ def preflight_firebase(
     preflight_firebase_cli("flutter-app-config firebase")
     if shutil.which("flutterfire") is None:
         raise ConfigError("flutterfire CLI not found. Run: dart pub global activate flutterfire_cli")
+    dart_command(root)  # fail before flutterfire writes anything
     errors = validate_flavors(root, config, bundle_ids, platforms)
     if errors:
         raise ConfigError("Flavors are not configured; run flutter-app-config flavors first:\n" + "\n".join(errors))
@@ -183,10 +184,10 @@ def _crashlytics_declared(root: Path) -> bool:
     return False
 
 
-def _build_configurations(root: Path) -> dict[str, Any] | None:
-    """flutter.platforms.ios.buildConfigurations from firebase.json; None when missing or malformed."""
+def _build_configurations(root: Path, platform: str = "ios") -> dict[str, Any] | None:
+    """flutter.platforms.<platform>.buildConfigurations from firebase.json; None when missing or malformed."""
     try:
-        found = json.loads((root / "firebase.json").read_text())["flutter"]["platforms"]["ios"]["buildConfigurations"]
+        found = json.loads((root / "firebase.json").read_text())["flutter"]["platforms"][platform]["buildConfigurations"]
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return found if isinstance(found, dict) else None
@@ -246,18 +247,22 @@ def _ios_errors(root: Path, flavor: str, bundle_id: str, builds: dict[str, Any] 
 
 
 def up_to_date_flavors(
-    root: Path, config: dict[str, Any], packages: dict[str, str], bundle_ids: dict[str, str]
+    root: Path,
+    config: dict[str, Any],
+    packages: dict[str, str],
+    bundle_ids: dict[str, str],
+    platforms: tuple[str, ...] = PLATFORMS,
 ) -> list[str]:
-    """Flavors whose outputs validate and were generated for the configured Firebase project."""
-    builds = _build_configurations(root)
-    if builds is None:
-        return []
+    """Flavors whose outputs for these platforms validate and were generated for the configured Firebase project."""
+    # The firebase.json entries flutterfire writes: android per output folder, ios per build configuration.
+    builds = {platform: _build_configurations(root, platform) for platform in platforms}
+    keys = {"android": lambda flavor: [f"src/{flavor}"], "ios": lambda flavor: [f"{b}-{flavor}" for b in BASES]}
     done = []
     for flavor in configured_flavors(config):
         project = config["firebase"]["flavors"][flavor]["project"]
-        entries = [builds.get(f"{build}-{flavor}") for build in BASES]
+        entries = [(builds[p] or {}).get(key) for p in platforms for key in keys[p](flavor)]
         same_project = all(isinstance(e, dict) and e.get("projectId") == project for e in entries)
-        if same_project and not _flavor_errors(root, config, flavor, packages, bundle_ids, builds):
+        if same_project and not _flavor_errors(root, config, flavor, packages, bundle_ids, builds.get("ios"), platforms):
             done.append(flavor)
     return done
 
@@ -278,11 +283,13 @@ def configure_firebase(
     messages = [f"firebase: skipped {f} (no Firebase project)" for f in config["flavors"] if f not in flavors]
     messages.append("firebase app check passed")
     # flutterfire is slow and calls the network, so flavors that are already done are left alone.
-    # shortcut: only detected for --platform all, from the iOS entries flutterfire writes to firebase.json.
-    skipped = up_to_date_flavors(root, config, packages, bundle_ids) if platforms == PLATFORMS else []
+    skipped = up_to_date_flavors(root, config, packages, bundle_ids, platforms)
     pending = [f for f in flavors if f not in skipped]
     for args in flutterfire_runs(config, pending, packages, bundle_ids, platforms):
         run_flutterfire(root, args)
+    if pending:
+        options_dir = config["firebase"]["optionsDir"]
+        format_dart(root, [f"{options_dir}/firebase_options_{flavor}.dart" for flavor in pending])
     if "android" in platforms:
         check_google_services_version(_gradle_declarations(root))  # flutterfire may have declared the plugin
         ensure_google_services_once(root)
@@ -291,7 +298,9 @@ def configure_firebase(
         configure_ios_firebase(root, config)
     if skipped:
         messages.append(f"flutterfire skipped (outputs up to date): {', '.join(skipped)}")
-    return messages + [f"flutterfire configured ({', '.join(platforms)})"]
+    if pending:
+        messages.append(f"flutterfire configured ({', '.join(platforms)}): {', '.join(pending)}")
+    return messages
 
 
 def validate_firebase(

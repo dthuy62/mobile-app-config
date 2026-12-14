@@ -5,6 +5,7 @@ The config file is `flutter-app-config.json` in the Flutter project root. It is 
 ```json
 {
   "appName": "My App",
+  "iosBundleId": "com.acme.myapp",
   "flavors": {
     "development": {"appName": "[DEV] My App", "androidSuffix": ".dev", "iosSuffix": ".dev"},
     "staging": {"appName": "[STG] My App", "androidSuffix": ".staging", "iosSuffix": ".staging"},
@@ -27,7 +28,8 @@ The config file is `flutter-app-config.json` in the Flutter project root. It is 
 
 - `appName` is inferred from `android:label` in `AndroidManifest.xml`, else `name` in `pubspec.yaml`.
 - The file decides which flavors exist; defaults only fill missing fields. Flavor names must match `^[a-z][a-z0-9]*$`.
-- `androidSuffix` and `iosSuffix` are appended to the application id and bundle id.
+- `iosBundleId` (optional) is the iOS base bundle id; `flavors --ios-bundle-id ID` sets it. `flavors` writes it to the Runner target's plain Debug/Profile/Release configurations and `<iosBundleId>.RunnerTests` to the RunnerTests configurations that set a bundle id. Without it, the base is read from the Runner Release configuration and those settings are left alone.
+- `androidSuffix` and `iosSuffix` are appended to the application id and bundle id. An `iosSuffix` of `""` for every flavor gives all flavors one bundle id (use one Firebase project per flavor then).
 - `firebase.flavors.<name>.project` is the Firebase project id for that flavor. `firebase` fills it from `--flavor NAME=PROJECT` and sets `enabled`. An empty value means the flavor has no project yet: `firebase` skips it.
 - `firebase.googleSignIn` mirrors `--google-sign-in`. `--create-apps` applies to that run only and is never stored.
 - `firebase.optionsDir` is where flutterfire writes the per-flavor options files.

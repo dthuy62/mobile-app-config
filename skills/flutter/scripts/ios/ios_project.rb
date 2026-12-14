@@ -5,6 +5,8 @@ require "xcodeproj"
 
 BASES = %w[Debug Profile Release].freeze
 RUNNER = "Runner".freeze
+RUNNER_TESTS = "RunnerTests".freeze
+BUNDLE_ID = "PRODUCT_BUNDLE_IDENTIFIER".freeze
 XCCONFIG_OWNED = ["#include", "PRODUCT_BUNDLE_IDENTIFIER =", "APP_DISPLAY_NAME ="].freeze
 COPY_PHASE = "Copy GoogleService-Info.plist".freeze
 COPY_SCRIPT = <<~'SH'.freeze
@@ -126,12 +128,27 @@ def configure_flavors(run, payload)
       end
     end
   end
+  configure_base_bundle_ids(run, project, payload["baseBundleId"]) if payload["baseBundleId"]
   # Saving re-serializes project.pbxproj, so only save when the project itself changed.
   project.save if run.fix && run.issues.size > before
   configure_xcconfigs(run, payload, ios_dir)
   configure_base_xcconfigs(run, payload, ios_dir)
   configure_info_plist(run, ios_dir)
   configure_schemes(run, payload, runner)
+end
+
+# Plain Debug/Profile/Release builds use the base id; RunnerTests configs that set one use <base>.RunnerTests.
+def configure_base_bundle_ids(run, project, base)
+  wanted = runner_target(project).build_configurations.select { |c| BASES.include?(c.name) }.map { |c| [c, RUNNER, base] }
+  tests = project.native_targets.find { |t| t.name == RUNNER_TESTS }
+  tests&.build_configurations&.each do |c|
+    wanted << [c, RUNNER_TESTS, "#{base}.#{RUNNER_TESTS}"] if c.build_settings.key?(BUNDLE_ID)
+  end
+  wanted.each do |config, target, id|
+    next if config.build_settings[BUNDLE_ID] == id
+
+    run.issue("#{target} #{config.name} #{BUNDLE_ID} is not #{id}") { config.build_settings[BUNDLE_ID] = id }
+  end
 end
 
 # Plain Debug/Release builds (no --flavor) keep a display name.
@@ -228,9 +245,7 @@ end
 
 def validate_flavors(payload)
   run = Run.new(false)
-  configure_flavors(run, payload)
-  ids = payload["flavors"].values.map { |v| v["bundleId"] }
-  run.issues << "iOS bundle ids are not unique: #{ids.join(", ")}" if ids.uniq.size != ids.size
+  configure_flavors(run, payload) # flavors may share one bundle id: the ids come from the config
   { "changed" => false, "errors" => run.issues, "data" => {} }
 end
 

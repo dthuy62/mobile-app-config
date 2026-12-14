@@ -337,7 +337,12 @@ def flutter_firebase_env_again(tmp_path):
     bin_dir = tmp_path / "bin"
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
     log = str(tmp_path / "flutterfire.log")
-    env.update(FAKE_FIREBASE_LOGGED_IN="1", FAKE_FIREBASE_MISSING="[]", FAKE_FLUTTERFIRE_LOG=log)
+    env.update(
+        FAKE_FIREBASE_LOGGED_IN="1",
+        FAKE_FIREBASE_MISSING="[]",
+        FAKE_FLUTTERFIRE_LOG=log,
+        FAKE_DART_LOG=str(tmp_path / "dart.log"),
+    )
     return env
 
 
@@ -350,7 +355,7 @@ def test_changing_one_flavors_project_reruns_only_that_flavor(tmp_path):
     assert result.returncode == 0, result.stderr
     runs = [json.loads(line) for line in (tmp_path / "flutterfire.log").read_text().splitlines()[9:]]
     assert len(runs) == 3 and all("--project=other" in r for r in runs)
-    assert "skipped" in result.stdout and "staging" not in result.stdout.split("skipped")[1]
+    assert "flutterfire skipped (outputs up to date): development, production\n" in result.stdout
 
 
 def test_deleted_output_reruns_that_flavor(tmp_path):

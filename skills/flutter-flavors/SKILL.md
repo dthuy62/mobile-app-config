@@ -18,6 +18,7 @@ flutter-app-config flavors
 This creates `development`, `staging` and `production`:
 
 - Android: productFlavors, per-flavor `app_name`, manifest label `@string/app_name`.
+- iOS bundle id: each flavor gets base + `iosSuffix`. `flavors --ios-bundle-id ID` sets the base and saves it as `iosBundleId`: the Runner target's plain Debug/Profile/Release configurations get `ID`, RunnerTests gets `ID.RunnerTests`. Without `iosBundleId` the base is read from the Runner Release configuration, as before. Set every `iosSuffix` to `""` for one bundle id across flavors. `validate-flavors` checks all of these ids.
 - iOS: 9 build configurations `<Base>-<flavor>`, `ios/Flutter/<Base>-<flavor>.xcconfig`, shared schemes with Flutter's "Run Prepare Flutter Framework Script" pre-action (an existing scheme keeps its own pre- and post-actions), Podfile map when a Podfile exists. iOS app extensions keep their own bundle id; a project with extensions sets their per-flavor ids itself.
 - `<flavor>_configs.json.example` files and a `*_configs.json` entry in `.gitignore`.
 

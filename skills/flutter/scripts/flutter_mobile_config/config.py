@@ -13,12 +13,20 @@ from .ios import run_ios
 BASES = ("Debug", "Profile", "Release")
 CONFIG_NAME = "flutter-app-config.json"
 FLAVOR_NAME = re.compile(r"^[a-z][a-z0-9]*$")
+# Apple: letters, digits, hyphens and periods; at least two segments.
+IOS_BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 # flavor -> (app name prefix, Android/iOS suffix)
 DEFAULT_FLAVORS = {
     "development": ("[DEV] ", ".dev"),
     "staging": ("[STG] ", ".staging"),
     "production": ("", ""),
 }
+
+
+def check_ios_bundle_id(value: Any, label: str = "iosBundleId") -> str:
+    if not isinstance(value, str) or not IOS_BUNDLE_ID.match(value):
+        raise ConfigError(f"{label} {value!r} is not a valid bundle id (letters, digits, '-' and '.', like com.acme.app)")
+    return value
 
 
 def config_path(root: Path) -> Path:
@@ -143,6 +151,8 @@ def preflight_layout(root: Path, config: dict[str, Any], platforms: tuple[str, .
     for rel in (rel for platform in platforms for rel in required[platform]):
         if not (root / rel).exists():
             raise ConfigError(f"{rel} not found; expected a Flutter project root with {' and '.join(platforms)}/")
+    if "iosBundleId" in config:
+        check_ios_bundle_id(config["iosBundleId"])
     for name in config["flavors"]:
         if not FLAVOR_NAME.match(name):
             raise ConfigError(f"Invalid flavor name {name!r}: must match {FLAVOR_NAME.pattern}")
